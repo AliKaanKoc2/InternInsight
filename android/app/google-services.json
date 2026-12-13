@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "465089579171",
+    "project_id": "interninsight-7b570",
+    "storage_bucket": "interninsight-7b570.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:465089579171:android:b8c6dc33b0ff72ba93d716",
+        "android_client_info": {
+          "package_name": "edu.sabanciuniv.group41.intern_insight"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDpe2TR3KmG183l1i2wME18Um9BckppOuA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
