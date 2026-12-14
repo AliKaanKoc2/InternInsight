@@ -17,6 +17,10 @@ class ExperienceService {
     return user.uid;
   }
 
+  Stream<String?> watchUserId() {
+    return FirebaseAuth.instance.authStateChanges().map((user) => user?.uid);
+  }
+
   // READ
   Stream<List<Experience>> watchExperiences() {
     return _collection.orderBy('createdAt', descending: true).snapshots().map((

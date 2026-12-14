@@ -20,12 +20,11 @@ import 'screens/verification/verification_screen.dart';
 import 'screens/admin/admin_screen.dart';
 import 'screens/admin/review_screen.dart';
 import 'screens/main_shell.dart';
+import 'providers/experience_provider.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   runApp(const InternInsightApp());
 }
 
@@ -36,10 +35,10 @@ class InternInsightApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        // TODO: Selin -> AuthProvider, Efe -> ExperienceProvider,
-        // Ali -> OrganizationProvider, VerificationProvider
-        // Remove the placeholder below once the first real provider is added.
-        Provider<String>.value(value: 'placeholder'),
+        // TODO: Selin -> AuthProvider
+        // TODO: Ali -> OrganizationProvider, VerificationProvider
+
+        ChangeNotifierProvider(create: (_) => ExperienceProvider()),
       ],
       child: MaterialApp(
         title: 'InternInsight',
