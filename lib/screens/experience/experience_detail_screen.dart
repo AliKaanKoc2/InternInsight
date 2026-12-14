@@ -4,10 +4,14 @@ import '../../core/routes/app_routes.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
-import '../../data/mock_data.dart';
 import '../../data/mock_organizations.dart';
 import '../../data/models/experience.dart';
 import '../../data/saved_experiences.dart';
+
+import 'package:provider/provider.dart';
+
+import '../../providers/experience_provider.dart';
+import '../../widgets/state_views.dart';
 
 class ExperienceDetailScreen extends StatelessWidget {
   const ExperienceDetailScreen({super.key});
@@ -23,15 +27,47 @@ class ExperienceDetailScreen extends StatelessWidget {
       );
     }
 
-    final experience = arguments;
+    final provider = context.watch<ExperienceProvider>();
+
+    if (provider.isLoading) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Experience')),
+        body: const LoadingView(),
+      );
+    }
+
+    if (provider.errorMessage != null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Experience')),
+        body: ErrorView(
+          message: provider.errorMessage!,
+          onRetry: provider.loadExperiences,
+        ),
+      );
+    }
+
+    final experience = provider.getExperienceById(arguments.id);
+
+    if (experience == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Experience')),
+        body: const EmptyView(
+          icon: Icons.work_outline,
+          message: 'This experience is no longer available.',
+        ),
+      );
+    }
+
     final organization = mockOrganizations
         .where((org) => org.id == experience.organizationId)
         .firstOrNull;
 
-    final similarExperiences = mockExperiences
-        .where((other) =>
-    other.id != experience.id &&
-        other.technologies.any(experience.technologies.contains))
+    final similarExperiences = provider.experiences
+        .where(
+          (other) =>
+              other.id != experience.id &&
+              other.technologies.any(experience.technologies.contains),
+        )
         .take(2)
         .toList();
 
@@ -67,10 +103,10 @@ class ExperienceDetailScreen extends StatelessWidget {
                 onTap: organization == null
                     ? null
                     : () => Navigator.pushNamed(
-                  context,
-                  AppRoutes.organizationDetail,
-                  arguments: organization,
-                ),
+                        context,
+                        AppRoutes.organizationDetail,
+                        arguments: organization,
+                      ),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
                   child: Row(
@@ -84,7 +120,10 @@ class ExperienceDetailScreen extends StatelessWidget {
                         ),
                       ),
                       if (organization != null)
-                        const Icon(Icons.chevron_right, color: AppColors.primary),
+                        const Icon(
+                          Icons.chevron_right,
+                          color: AppColors.primary,
+                        ),
                     ],
                   ),
                 ),
@@ -95,7 +134,11 @@ class ExperienceDetailScreen extends StatelessWidget {
                 const Align(
                   alignment: Alignment.centerLeft,
                   child: Chip(
-                    avatar: Icon(Icons.verified, size: 18, color: AppColors.success),
+                    avatar: Icon(
+                      Icons.verified,
+                      size: 18,
+                      color: AppColors.success,
+                    ),
                     label: Text('Verified'),
                   ),
                 ),
@@ -132,8 +175,14 @@ class ExperienceDetailScreen extends StatelessWidget {
 
               LayoutBuilder(
                 builder: (context, constraints) {
-                  final pros = _ReviewList(title: 'Pros', items: experience.pros);
-                  final cons = _ReviewList(title: 'Cons', items: experience.cons);
+                  final pros = _ReviewList(
+                    title: 'Pros',
+                    items: experience.pros,
+                  );
+                  final cons = _ReviewList(
+                    title: 'Cons',
+                    items: experience.cons,
+                  );
 
                   if (constraints.maxWidth < 320) {
                     return Column(
@@ -165,7 +214,7 @@ class ExperienceDetailScreen extends StatelessWidget {
               const SizedBox(height: AppSpacing.sm),
               Text(
                 'Rounds: ${experience.interviewRounds} • '
-                    'Difficulty: ${experience.interviewDifficulty}',
+                'Difficulty: ${experience.interviewDifficulty}',
                 style: AppTextStyles.body,
               ),
               const SizedBox(height: AppSpacing.sm),
@@ -205,16 +254,24 @@ class ExperienceDetailScreen extends StatelessWidget {
                                 child: Padding(
                                   padding: const EdgeInsets.all(AppSpacing.md),
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
-                                      Text(similar.company, style: AppTextStyles.label),
+                                      Text(
+                                        similar.company,
+                                        style: AppTextStyles.label,
+                                      ),
                                       const SizedBox(height: AppSpacing.xs),
-                                      Text(similar.position, style: AppTextStyles.body),
+                                      Text(
+                                        similar.position,
+                                        style: AppTextStyles.body,
+                                      ),
                                       const SizedBox(height: AppSpacing.sm),
                                       _InfoLine(
                                         icon: Icons.star,
                                         color: AppColors.warning,
-                                        text: '${similar.rating.toStringAsFixed(1)} / 5',
+                                        text:
+                                            '${similar.rating.toStringAsFixed(1)} / 5',
                                       ),
                                     ],
                                   ),
