@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_spacing.dart';
+import 'auth_validators.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -81,28 +82,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   labelText: 'Email',
                   hintText: 'name@sabanciuniv.edu',
                 ),
-                validator: (value) {
-                  final email = (value ?? '').trim().toLowerCase();
-                  final parts = email.split('@');
-                  if (parts.length != 2 ||
-                      parts[0].isEmpty ||
-                      parts[0].contains(' ') ||
-                      parts[1] != 'sabanciuniv.edu') {
-                    return 'Enter a valid Sabancı email address.';
-                  }
-                  return null;
-                },
+                validator: validateSabanciEmail,
               ),
               const SizedBox(height: AppSpacing.md),
               TextFormField(
                 obscureText: true,
                 decoration: const InputDecoration(labelText: 'Password'),
-                validator: (value) {
-                  if (value == null || value.length < 8) {
-                    return 'Password must be at least 8 characters';
-                  }
-                  return null;
-                },
+                validator: validateSignupPassword,
               ),
               const SizedBox(height: AppSpacing.md),
               DropdownButtonFormField<String>(

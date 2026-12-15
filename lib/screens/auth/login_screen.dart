@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/routes/app_routes.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
+import 'auth_validators.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -49,27 +50,13 @@ class _LoginScreenState extends State<LoginScreen> {
                   labelText: 'Email',
                   hintText: 'name@sabanciuniv.edu',
                 ),
-                validator: (value) {
-                  final parts = (value ?? '').trim().toLowerCase().split('@');
-                  if (parts.length != 2 ||
-                      parts[0].isEmpty ||
-                      parts[0].contains(' ') ||
-                      parts[1] != 'sabanciuniv.edu') {
-                    return 'Enter a valid Sabancı email address.';
-                  }
-                  return null;
-                },
+                validator: validateSabanciEmail,
               ),
               const SizedBox(height: AppSpacing.sm),
               TextFormField(
                 obscureText: true,
                 decoration: const InputDecoration(labelText: 'Password'),
-                validator: (value) {
-                  if (value == null || value.trim().isEmpty) {
-                    return 'Enter your password.';
-                  }
-                  return null;
-                },
+                validator: validateLoginPassword,
               ),
               const SizedBox(height: AppSpacing.lg),
               ElevatedButton(onPressed: _logIn, child: const Text('Log in')),
