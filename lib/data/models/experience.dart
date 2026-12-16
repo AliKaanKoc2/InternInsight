@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 class Experience {
   final String id;
   final String authorId;
@@ -48,4 +50,65 @@ class Experience {
     required this.technologies,
     required this.organizationId,
   });
+  factory Experience.fromMap(String id, Map<String, dynamic> data) {
+    final createdAt = data['createdAt'];
+
+    return Experience(
+      id: id,
+      authorId: data['authorId'] as String? ?? '',
+      company: data['company'] as String? ?? '',
+      position: data['position'] as String? ?? '',
+      department: data['department'] as String? ?? '',
+      location: data['location'] as String? ?? '',
+      workType: data['workType'] as String? ?? '',
+      duration: data['duration'] as String? ?? '',
+
+      rating: (data['rating'] as num?)?.toDouble() ?? 0.0,
+      isVerified: data['isVerified'] as bool? ?? false,
+      recommends: data['recommends'] as bool? ?? false,
+
+      createdAt: createdAt is Timestamp
+          ? createdAt.toDate()
+          : DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+
+      review: data['review'] as String? ?? '',
+
+      pros: (data['pros'] as List?)?.whereType<String>().toList() ?? [],
+
+      cons: (data['cons'] as List?)?.whereType<String>().toList() ?? [],
+
+      applicationChannel: data['applicationChannel'] as String? ?? '',
+      interviewRounds: (data['interviewRounds'] as num?)?.toInt() ?? 0,
+      interviewDifficulty: data['interviewDifficulty'] as String? ?? '',
+      interviewDescription: data['interviewDescription'] as String? ?? '',
+      organizationId: data['organizationId'] as String? ?? '',
+
+      technologies:
+          (data['technologies'] as List?)?.whereType<String>().toList() ?? [],
+    );
+  }
+  Map<String, dynamic> toMap() {
+    return {
+      'authorId': authorId,
+      'company': company,
+      'position': position,
+      'department': department,
+      'location': location,
+      'workType': workType,
+      'duration': duration,
+      'rating': rating,
+      'isVerified': isVerified,
+      'recommends': recommends,
+      'createdAt': Timestamp.fromDate(createdAt),
+      'review': review,
+      'pros': pros,
+      'cons': cons,
+      'applicationChannel': applicationChannel,
+      'interviewRounds': interviewRounds,
+      'interviewDifficulty': interviewDifficulty,
+      'interviewDescription': interviewDescription,
+      'organizationId': organizationId,
+      'technologies': technologies,
+    };
+  }
 }
