@@ -2,6 +2,8 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'providers/user_collection_provider.dart';
+
 import 'firebase_options.dart';
 import 'core/routes/app_routes.dart';
 import 'core/theme/app_theme.dart';
@@ -39,6 +41,10 @@ class InternInsightApp extends StatelessWidget {
         // TODO: Ali -> OrganizationProvider, VerificationProvider
 
         ChangeNotifierProvider(create: (_) => ExperienceProvider()),
+
+        ChangeNotifierProvider(create: (_) => SavedExperiencesProvider()),
+
+        ChangeNotifierProvider(create: (_) => FollowedOrganizationsProvider()),
       ],
       child: MaterialApp(
         title: 'InternInsight',
