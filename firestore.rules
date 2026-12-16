@@ -1,0 +1,91 @@
+rules_version = '2';
+
+// InternInsight Firestore security rules.
+//
+// Data layout:
+//   users/{uid}                                   -> StudentProfile (Selin)
+//   users/{uid}/savedExperiences/{experienceId}   -> { savedAt }    (Efe)
+//   users/{uid}/followedOrganizations/{orgId}     -> { followedAt } (Efe)
+//   experiences/{experienceId}                    -> Experience     (Efe)
+//   organizations/{organizationId}                -> Organization   (Ali, seeded)
+//
+// Everything not matched below is denied by default.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // ---------------------------------------------------------------------
+    // Student profiles: each user can only read and write their own profile.
+    // The UID is the document ID, so it is not stored as a field.
+    // ---------------------------------------------------------------------
+    match /users/{uid} {
+      function validProfile() {
+        let data = request.resource.data;
+        return data.keys().hasOnly(['email', 'fullName', 'major', 'graduationYear'])
+          && data.email is string
+          && data.fullName is string
+          && data.major is string
+          && (!('graduationYear' in data) || data.graduationYear == null
+              || data.graduationYear is int);
+      }
+
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid) && validProfile();
+
+      // Saved experiences: the experience ID is the document ID, so the same
+      // experience cannot be saved twice. Only the timestamp is stored.
+      match /savedExperiences/{experienceId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && request.resource.data.keys().hasOnly(['savedAt'])
+          && request.resource.data.savedAt == request.time;
+      }
+
+      // Followed organizations: same structure as saved experiences.
+      match /followedOrganizations/{organizationId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && request.resource.data.keys().hasOnly(['followedAt'])
+          && request.resource.data.followedAt == request.time;
+      }
+    }
+
+    // ---------------------------------------------------------------------
+    // Experiences: every signed-in user can read them; only the author can
+    // edit or delete. authorId, createdAt and isVerified are set on create
+    // and can never be changed by the client afterwards.
+    // ---------------------------------------------------------------------
+    match /experiences/{experienceId} {
+      allow read: if signedIn();
+
+      allow create: if signedIn()
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.isVerified == false;
+
+      allow update: if signedIn()
+        && resource.data.authorId == request.auth.uid
+        && !request.resource.data.diff(resource.data).affectedKeys()
+              .hasAny(['authorId', 'createdAt', 'isVerified']);
+
+      allow delete: if signedIn()
+        && resource.data.authorId == request.auth.uid;
+    }
+
+    // ---------------------------------------------------------------------
+    // Organizations: read-only for the app. Data is seeded from the Firebase
+    // console; client writes are denied until an admin role exists.
+    // ---------------------------------------------------------------------
+    match /organizations/{organizationId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+  }
+}
