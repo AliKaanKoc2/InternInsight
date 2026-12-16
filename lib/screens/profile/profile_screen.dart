@@ -6,8 +6,7 @@ import '../../core/theme/app_text_styles.dart';
 import '../../core/routes/app_routes.dart';
 import '../../data/mock_data.dart';
 import '../../widgets/experience_card.dart';
-import '../../data/saved_experiences.dart';
-import '../../data/followed_organizations.dart';
+import '../../providers/user_collection_provider.dart';
 
 import 'package:provider/provider.dart';
 
@@ -217,6 +216,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget build(BuildContext context) {
     final experienceProvider = context.watch<ExperienceProvider>();
 
+    final savedProvider = context.watch<SavedExperiencesProvider>();
+
+    final followingProvider = context.watch<FollowedOrganizationsProvider>();
+
+    final savedCount = savedProvider.ids
+        .where((id) => experienceProvider.getExperienceById(id) != null)
+        .length;
+
     final myExperiences = experienceProvider.myExperiences;
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -287,21 +294,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   'Saved experiences',
                   style: AppTextStyles.body,
                 ),
-                trailing: ListenableBuilder(
-                  listenable: savedExperiences,
-                  builder: (context, child) {
-                    return Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '${savedExperiences.items.length}',
-                          style: AppTextStyles.caption,
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        const Icon(Icons.chevron_right),
-                      ],
-                    );
-                  },
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      savedProvider.isLoading ||
+                              savedProvider.errorMessage != null ||
+                              experienceProvider.isLoading ||
+                              experienceProvider.errorMessage != null
+                          ? '—'
+                          : '$savedCount',
+                      style: AppTextStyles.caption,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    const Icon(Icons.chevron_right),
+                  ],
                 ),
                 onTap: () {
                   Navigator.pushNamed(context, AppRoutes.saved);
@@ -314,21 +321,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   color: AppColors.primary,
                 ),
                 title: const Text('Following', style: AppTextStyles.body),
-                trailing: ListenableBuilder(
-                  listenable: followedOrganizations,
-                  builder: (context, child) {
-                    return Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '${followedOrganizations.items.length}',
-                          style: AppTextStyles.caption,
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        const Icon(Icons.chevron_right),
-                      ],
-                    );
-                  },
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      followingProvider.isLoading ||
+                              followingProvider.errorMessage != null
+                          ? '—'
+                          : '${followingProvider.count}',
+                      style: AppTextStyles.caption,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    const Icon(Icons.chevron_right),
+                  ],
                 ),
                 onTap: () {
                   Navigator.pushNamed(context, AppRoutes.following);

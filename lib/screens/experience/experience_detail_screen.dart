@@ -6,7 +6,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../data/mock_organizations.dart';
 import '../../data/models/experience.dart';
-import '../../data/saved_experiences.dart';
+import '../../providers/user_collection_provider.dart';
 
 import 'package:provider/provider.dart';
 
@@ -28,6 +28,7 @@ class ExperienceDetailScreen extends StatelessWidget {
     }
 
     final provider = context.watch<ExperienceProvider>();
+    final savedProvider = context.watch<SavedExperiencesProvider>();
 
     if (provider.isLoading) {
       return Scaffold(
@@ -76,21 +77,60 @@ class ExperienceDetailScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Experience', style: AppTextStyles.title),
         actions: [
-          ListenableBuilder(
-            listenable: savedExperiences,
-            builder: (context, child) {
-              final isSaved = savedExperiences.contains(experience.id);
+          if (savedProvider.isLoading)
+            const Padding(
+              padding: EdgeInsets.all(AppSpacing.md),
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            )
+          else if (savedProvider.errorMessage != null)
+            IconButton(
+              tooltip: 'Retry loading saved experiences',
+              icon: const Icon(Icons.refresh),
+              onPressed: savedProvider.loadItems,
+            )
+          else
+            IconButton(
+              tooltip: savedProvider.contains(experience.id)
+                  ? 'Remove from saved'
+                  : 'Save experience',
+              icon: Icon(
+                savedProvider.contains(experience.id)
+                    ? Icons.bookmark
+                    : Icons.bookmark_outline,
+                color: AppColors.primary,
+              ),
+              onPressed: () async {
+                final wasSaved = savedProvider.contains(experience.id);
 
-              return IconButton(
-                tooltip: isSaved ? 'Remove from saved' : 'Save experience',
-                icon: Icon(
-                  isSaved ? Icons.bookmark : Icons.bookmark_outline,
-                  color: AppColors.primary,
-                ),
-                onPressed: () => savedExperiences.toggle(experience),
-              );
-            },
-          ),
+                try {
+                  await savedProvider.toggle(experience.id);
+
+                  if (!context.mounted) return;
+
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        wasSaved
+                            ? 'Experience removed from saved.'
+                            : 'Experience saved successfully.',
+                      ),
+                    ),
+                  );
+                } catch (e) {
+                  if (!context.mounted) return;
+
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Unable to update saved experiences.'),
+                    ),
+                  );
+                }
+              },
+            ),
         ],
       ),
       body: SafeArea(
