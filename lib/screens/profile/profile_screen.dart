@@ -6,10 +6,13 @@ import '../../core/theme/app_text_styles.dart';
 import '../../core/routes/app_routes.dart';
 import '../../data/mock_data.dart';
 import '../../widgets/experience_card.dart';
-import '../../data/saved_experiences.dart';
-import '../../data/followed_organizations.dart';
+import '../../providers/user_collection_provider.dart';
 
+import 'package:provider/provider.dart';
 
+import '../../providers/experience_provider.dart';
+import '../../data/models/experience.dart';
+import '../../widgets/state_views.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -52,10 +55,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text(
-                    'Full name',
-                    style: AppTextStyles.label,
-                  ),
+                  const Text('Full name', style: AppTextStyles.label),
                   const SizedBox(height: 2),
 
                   TextFormField(
@@ -78,10 +78,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     },
                   ),
                   const SizedBox(height: AppSpacing.xs),
-                  const Text(
-                    'Major',
-                    style: AppTextStyles.label,
-                  ),
+                  const Text('Major', style: AppTextStyles.label),
                   const SizedBox(height: 2),
 
                   TextFormField(
@@ -104,10 +101,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     },
                   ),
                   const SizedBox(height: AppSpacing.xs),
-                  const Text(
-                    'Graduation Year',
-                    style: AppTextStyles.label,
-                  ),
+                  const Text('Graduation Year', style: AppTextStyles.label),
                   const SizedBox(height: 2),
 
                   TextFormField(
@@ -166,19 +160,76 @@ class _ProfileScreenState extends State<ProfileScreen> {
     });
   }
 
+  Future<void> _deleteExperience(Experience experience) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Delete experience?'),
+          content: Text(
+            'Are you sure you want to delete your experience '
+            'at ${experience.company}? This action cannot be undone.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, false);
+              },
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, true);
+              },
+              child: const Text(
+                'Delete',
+                style: TextStyle(color: AppColors.error),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await context.read<ExperienceProvider>().deleteExperience(experience);
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Experience deleted successfully.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to delete experience. Please try again.'),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final myExperiences = mockExperiences
-        .where((experience) => experience.authorId == mockCurrentUserId)
-        .toList();
+    final experienceProvider = context.watch<ExperienceProvider>();
+
+    final savedProvider = context.watch<SavedExperiencesProvider>();
+
+    final followingProvider = context.watch<FollowedOrganizationsProvider>();
+
+    final savedCount = savedProvider.ids
+        .where((id) => experienceProvider.getExperienceById(id) != null)
+        .length;
+
+    final myExperiences = experienceProvider.myExperiences;
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        title: const Text(
-          'Profile',
-          style: AppTextStyles.title,
-        ),
+        title: const Text('Profile', style: AppTextStyles.title),
       ),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -189,7 +240,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                   CircleAvatar(
+                  CircleAvatar(
                     radius: 28,
                     backgroundColor: AppColors.primary,
                     child: Text(
@@ -206,10 +257,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          _name,
-                          style: AppTextStyles.heading,
-                        ),
+                        Text(_name, style: AppTextStyles.heading),
                         SizedBox(height: AppSpacing.xs),
                         Text(
                           '$_major • Class of $_graduationYear',
@@ -246,21 +294,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   'Saved experiences',
                   style: AppTextStyles.body,
                 ),
-                trailing: ListenableBuilder(
-                  listenable: savedExperiences,
-                  builder: (context, child) {
-                    return Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '${savedExperiences.items.length}',
-                          style: AppTextStyles.caption,
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        const Icon(Icons.chevron_right),
-                      ],
-                    );
-                  },
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      savedProvider.isLoading ||
+                              savedProvider.errorMessage != null ||
+                              experienceProvider.isLoading ||
+                              experienceProvider.errorMessage != null
+                          ? '—'
+                          : '$savedCount',
+                      style: AppTextStyles.caption,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    const Icon(Icons.chevron_right),
+                  ],
                 ),
                 onTap: () {
                   Navigator.pushNamed(context, AppRoutes.saved);
@@ -272,25 +320,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   Icons.business_outlined,
                   color: AppColors.primary,
                 ),
-                title: const Text(
-                  'Following',
-                  style: AppTextStyles.body,
-                ),
-                trailing: ListenableBuilder(
-                  listenable: followedOrganizations,
-                  builder: (context, child) {
-                    return Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '${followedOrganizations.items.length}',
-                          style: AppTextStyles.caption,
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        const Icon(Icons.chevron_right),
-                      ],
-                    );
-                  },
+                title: const Text('Following', style: AppTextStyles.body),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      followingProvider.isLoading ||
+                              followingProvider.errorMessage != null
+                          ? '—'
+                          : '${followingProvider.count}',
+                      style: AppTextStyles.caption,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    const Icon(Icons.chevron_right),
+                  ],
                 ),
                 onTap: () {
                   Navigator.pushNamed(context, AppRoutes.following);
@@ -324,10 +367,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () {
-                    Navigator.pushNamed(
-                      context,
-                      AppRoutes.admin,
-                    );
+                    Navigator.pushNamed(context, AppRoutes.admin);
                   },
                 ),
 
@@ -335,13 +375,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
               const Divider(color: AppColors.border),
               const SizedBox(height: AppSpacing.md),
 
-              const Text(
-                'My experiences',
-                style: AppTextStyles.heading,
-              ),
+              const Text('My experiences', style: AppTextStyles.heading),
               const SizedBox(height: AppSpacing.sm),
 
-              if (myExperiences.isEmpty)
+              if (experienceProvider.isLoading)
+                const LoadingView()
+              else if (experienceProvider.errorMessage != null)
+                ErrorView(
+                  message: experienceProvider.errorMessage!,
+                  onRetry: experienceProvider.loadExperiences,
+                )
+              else if (myExperiences.isEmpty)
                 const Card(
                   child: Padding(
                     padding: EdgeInsets.all(AppSpacing.md),
@@ -364,17 +408,53 @@ class _ProfileScreenState extends State<ProfileScreen> {
               else
                 ...myExperiences.map((experience) {
                   return Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                    child: ExperienceCard(
-                      key: ValueKey(experience.id),
-                      experience: experience,
-                      onTap: () {
-                        Navigator.pushNamed(
-                          context,
-                          AppRoutes.experienceDetail,
-                          arguments: experience,
-                        );
-                      },
+                    key: ValueKey(experience.id),
+                    padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                    child: Column(
+                      children: [
+                        ExperienceCard(
+                          experience: experience,
+                          onTap: () {
+                            Navigator.pushNamed(
+                              context,
+                              AppRoutes.experienceDetail,
+                              arguments: experience,
+                            );
+                          },
+                        ),
+
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            TextButton.icon(
+                              onPressed: () {
+                                Navigator.pushNamed(
+                                  context,
+                                  AppRoutes.addExperience,
+                                  arguments: experience,
+                                );
+                              },
+                              icon: const Icon(Icons.edit_outlined, size: 18),
+                              label: const Text('Edit'),
+                            ),
+
+                            TextButton.icon(
+                              onPressed: () {
+                                _deleteExperience(experience);
+                              },
+                              icon: const Icon(
+                                Icons.delete_outline,
+                                size: 18,
+                                color: AppColors.error,
+                              ),
+                              label: const Text(
+                                'Delete',
+                                style: TextStyle(color: AppColors.error),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   );
                 }),
@@ -383,10 +463,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
               OutlinedButton.icon(
                 onPressed: () {
-                  Navigator.pushNamed(
-                    context,
-                    AppRoutes.addExperience,
-                  );
+                  Navigator.pushNamed(context, AppRoutes.addExperience);
                 },
                 icon: const Icon(Icons.add),
                 label: const Text('Share an experience'),
@@ -396,14 +473,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               const Divider(color: AppColors.border),
 
               ListTile(
-                leading: const Icon(
-                  Icons.logout,
-                  color: AppColors.error,
-                ),
-                title: const Text(
-                  'Log out',
-                  style: AppTextStyles.body,
-                ),
+                leading: const Icon(Icons.logout, color: AppColors.error),
+                title: const Text('Log out', style: AppTextStyles.body),
                 onTap: () async {
                   final bool? confirmed = await showDialog<bool>(
                     context: context,
@@ -437,7 +508,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     Navigator.pushNamedAndRemoveUntil(
                       context,
                       AppRoutes.login,
-                          (route) => false,
+                      (route) => false,
                     );
                   }
                 },

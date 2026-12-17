@@ -4,45 +4,37 @@ import '../../core/routes/app_routes.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
-import '../../data/mock_data.dart';
 import '../../data/models/experience.dart';
 import '../../widgets/experience_card.dart';
 
+import 'package:provider/provider.dart';
+
+import '../../providers/experience_provider.dart';
+import '../../widgets/state_views.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
-
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final List<String> _filters = const [
-    'Latest',
-    'Top rated',
-    'Verified',
-  ];
+  final List<String> _filters = const ['Latest', 'Top rated', 'Verified'];
 
   String _selectedFilter = 'Latest';
 
-  List<Experience> get _filteredExperiences {
-    final experiences = List<Experience>.of(mockExperiences); //List.of generates copy for not to change original mock list
+  List<Experience> _filteredExperiences(List<Experience> source) {
+    final experiences = List<Experience>.of(source);
 
     if (_selectedFilter == 'Top rated') {
-      experiences.sort(
-            (a, b) => b.rating.compareTo(a.rating),
-      );
+      experiences.sort((a, b) => b.rating.compareTo(a.rating));
     } else {
-      experiences.sort(
-            (a, b) => b.createdAt.compareTo(a.createdAt),
-      );
+      experiences.sort((a, b) => b.createdAt.compareTo(a.createdAt));
     }
 
     if (_selectedFilter == 'Verified') {
-      return experiences
-          .where((experience) => experience.isVerified)
-          .toList();
+      return experiences.where((experience) => experience.isVerified).toList();
     }
 
     return experiences;
@@ -50,28 +42,27 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final experiences = _filteredExperiences;
+    final provider = context.watch<ExperienceProvider>();
+
+    final experiences = _filteredExperiences(provider.experiences);
 
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        title: const Text(
-          'InternInsight',
-          style: AppTextStyles.title,
-        ),
+        title: const Text('InternInsight', style: AppTextStyles.title),
         actions: [
           IconButton(
             tooltip: 'Search',
             icon: const Icon(Icons.search),
-            onPressed: (){
+            onPressed: () {
               Navigator.pushNamed(context, AppRoutes.search);
             },
           ),
           IconButton(
             tooltip: 'Saved experiences',
             icon: const Icon(Icons.bookmark_outline),
-            onPressed: (){
+            onPressed: () {
               Navigator.pushNamed(context, AppRoutes.saved);
             },
           ),
@@ -86,13 +77,13 @@ class _HomeScreenState extends State<HomeScreen> {
               Wrap(
                 spacing: AppSpacing.sm,
                 runSpacing: AppSpacing.sm,
-                children: _filters.map((filter){
+                children: _filters.map((filter) {
                   return ChoiceChip(
                     label: Text(filter),
-                    selected : _selectedFilter == filter,
+                    selected: _selectedFilter == filter,
                     onSelected: (selected) {
                       if (selected) {
-                        setState((){
+                        setState(() {
                           _selectedFilter = filter;
                         });
                       }
@@ -102,27 +93,41 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: AppSpacing.md),
               Expanded(
-                child: ListView.separated(
-                  itemCount: experiences.length,
-                  separatorBuilder: (context, index) {
-                    return const SizedBox(height: AppSpacing.sm);
-                  },
-                  itemBuilder: (context, index) {
-                    final experience = experiences[index];
+                child: provider.isLoading
+                    ? const LoadingView()
+                    : provider.errorMessage != null
+                    ? ErrorView(
+                        message: provider.errorMessage!,
+                        onRetry: provider.loadExperiences,
+                      )
+                    : experiences.isEmpty
+                    ? EmptyView(
+                        icon: Icons.work_outline,
+                        message: _selectedFilter == 'Verified'
+                            ? 'No verified experiences found.'
+                            : 'No experiences available yet.',
+                      )
+                    : ListView.separated(
+                        itemCount: experiences.length,
+                        separatorBuilder: (context, index) {
+                          return const SizedBox(height: AppSpacing.sm);
+                        },
+                        itemBuilder: (context, index) {
+                          final experience = experiences[index];
 
-                    return ExperienceCard(
-                      key: ValueKey(experience.id),
-                      experience: experience,
-                      onTap: () {
-                        Navigator.pushNamed(
-                          context,
-                          AppRoutes.experienceDetail,
-                          arguments: experience,
-                        );
-                      },
-                    );
-                  },
-                ),
+                          return ExperienceCard(
+                            key: ValueKey(experience.id),
+                            experience: experience,
+                            onTap: () {
+                              Navigator.pushNamed(
+                                context,
+                                AppRoutes.experienceDetail,
+                                arguments: experience,
+                              );
+                            },
+                          );
+                        },
+                      ),
               ),
             ],
           ),
