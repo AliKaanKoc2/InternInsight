@@ -1,15 +1,41 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
-import '../../data/mock_data.dart';
-import '../../data/mock_organizations.dart';
 import '../../data/models/experience.dart';
+import '../../data/models/organization.dart';
+import '../../providers/experience_provider.dart';
+import '../../providers/organization_provider.dart';
+import '../../widgets/state_views.dart';
 
 String _cityOf(Experience experience) =>
     experience.location.split(',').first.trim();
-String _countryOf(Experience experience) =>
-    experience.location.split(',').last.trim();
+
+String _countryOf(Experience experience) {
+  // A single location component gives us a city, but no country.
+  final separator = experience.location.lastIndexOf(',');
+  return separator < 0
+      ? ''
+      : experience.location.substring(separator + 1).trim();
+}
+
+String _typeOf(Organization organization) {
+  final type = organization.type.trim();
+  return type == 'Research Institute' ? 'Research' : type;
+}
+
+Map<String, Organization> organizationsById(
+  List<Organization> organizations,
+) => {
+  for (final organization in organizations)
+    if (organization.id.trim().isNotEmpty) organization.id.trim(): organization,
+};
+
+Set<String> _choices(Iterable<String> values) => values
+    .map((value) => value.trim())
+    .where((value) => value.isNotEmpty)
+    .toSet();
 
 class SearchFilterValues {
   static const defaultRating = RangeValues(3, 5);
@@ -33,54 +59,53 @@ class SearchFilterValues {
     this.rating = defaultRating,
     this.verifiedOnly = false,
   }) : organizationTypes = List.of(organizationTypes),
-        industries = List.of(industries),
-        technologies = List.of(technologies);
+       industries = List.of(industries),
+       technologies = List.of(technologies);
 
   SearchFilterValues.copy(SearchFilterValues other)
-      : this(
-    organizationTypes: other.organizationTypes,
-    industries: other.industries,
-    technologies: other.technologies,
-    country: other.country,
-    city: other.city,
-    workType: other.workType,
-    rating: other.rating,
-    verifiedOnly: other.verifiedOnly,
-  );
+    : this(
+        organizationTypes: other.organizationTypes,
+        industries: other.industries,
+        technologies: other.technologies,
+        country: other.country,
+        city: other.city,
+        workType: other.workType,
+        rating: other.rating,
+        verifiedOnly: other.verifiedOnly,
+      );
 
-  bool matches(Experience experience) {
+  bool get usesOrganization =>
+      organizationTypes.isNotEmpty || industries.isNotEmpty;
+
+  bool matches(Experience experience, Map<String, Organization> organizations) {
     if ((verifiedOnly && !experience.isVerified) ||
         (country.isNotEmpty && country != _countryOf(experience)) ||
         (city.isNotEmpty && city != _cityOf(experience)) ||
-        (workType.isNotEmpty && workType != experience.workType) ||
+        (workType.isNotEmpty && workType != experience.workType.trim()) ||
         (technologies.isNotEmpty &&
-            !technologies.any(experience.technologies.contains)) ||
+            !experience.technologies.any(
+              (value) => technologies.contains(value.trim()),
+            )) ||
         (rating != defaultRating &&
             (experience.rating < rating.start ||
                 experience.rating > rating.end))) {
       return false;
     }
 
-    if (organizationTypes.isEmpty && industries.isEmpty) return true;
-
-    for (final organization in mockOrganizations) {
-      if (organization.id == experience.organizationId) {
-        final type = organization.type == 'Research Institute'
-            ? 'Research'
-            : organization.type;
-        return (organizationTypes.isEmpty ||
-            organizationTypes.contains(type)) &&
-            (industries.isEmpty || industries.contains(organization.industry));
-      }
-    }
-    return false;
+    if (!usesOrganization) return true;
+    final organization = organizations[experience.organizationId.trim()];
+    return organization != null &&
+        (organizationTypes.isEmpty ||
+            organizationTypes.contains(_typeOf(organization))) &&
+        (industries.isEmpty ||
+            industries.contains(organization.industry.trim()));
   }
 }
 
 List<Chip> buildSearchFilterChips(
-    SearchFilterValues filters,
-    void Function(VoidCallback) applyChange,
-    ) {
+  SearchFilterValues filters,
+  void Function(VoidCallback) applyChange,
+) {
   Chip removable(String label, VoidCallback remove) {
     return Chip(label: Text(label), onDeleted: () => applyChange(remove));
   }
@@ -101,7 +126,7 @@ List<Chip> buildSearchFilterChips(
     if (filters.rating != SearchFilterValues.defaultRating)
       removable(
         'Rating ${filters.rating.start.toStringAsFixed(1)}–${filters.rating.end.toStringAsFixed(1)}',
-            () => filters.rating = SearchFilterValues.defaultRating,
+        () => filters.rating = SearchFilterValues.defaultRating,
       ),
     if (filters.verifiedOnly)
       removable('Verified only', () => filters.verifiedOnly = false),
@@ -116,7 +141,12 @@ class SearchFilters extends StatefulWidget {
   });
 
   final SearchFilterValues initialValues;
-  final int Function(SearchFilterValues) countMatches;
+  final int Function(
+    List<Experience> experiences,
+    Map<String, Organization> organizations,
+    SearchFilterValues filters,
+  )
+  countMatches;
 
   @override
   State<SearchFilters> createState() => _SearchFiltersState();
@@ -125,11 +155,6 @@ class SearchFilters extends StatefulWidget {
 class _SearchFiltersState extends State<SearchFilters> {
   late SearchFilterValues _draft;
   final _technologyController = TextEditingController();
-  final _countries = {for (final item in mockExperiences) _countryOf(item)};
-  final _industries = {for (final org in mockOrganizations) org.industry};
-  final _technologies = {
-    for (final item in mockExperiences) ...item.technologies,
-  };
 
   @override
   void initState() {
@@ -185,16 +210,17 @@ class _SearchFiltersState extends State<SearchFilters> {
   }
 
   Widget _locationDropdown(
-      String label,
-      String value,
-      Iterable<String> options,
-      ValueChanged<String> onChanged,
-      ) {
+    String label,
+    String value,
+    Iterable<String> options,
+    ValueChanged<String> onChanged,
+  ) {
     return InputDecorator(
       decoration: InputDecoration(labelText: label),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
-          value: value,
+          key: ValueKey(label),
+          value: options.contains(value) ? value : '',
           isDense: true,
           isExpanded: true,
           items: [
@@ -219,15 +245,57 @@ class _SearchFiltersState extends State<SearchFilters> {
 
   @override
   Widget build(BuildContext context) {
-    final count = widget.countMatches(_draft);
-    final cities = {
-      for (final item in mockExperiences)
-        if (_draft.country.isEmpty || _countryOf(item) == _draft.country)
-          _cityOf(item),
-    };
+    final experienceProvider = context.watch<ExperienceProvider>();
+    final organizationProvider = context.watch<OrganizationProvider>();
+    final experiences = experienceProvider.experiences;
+    final organizations = organizationsById(organizationProvider.organizations);
+    final experienceError = experienceProvider.errorMessage;
+    final organizationError = organizationProvider.errorMessage;
+    final experiencesReady =
+        !experienceProvider.isLoading && experienceError == null;
+    final organizationsReady =
+        !organizationProvider.isLoading && organizationError == null;
+
+    final countries = _choices(experiences.map(_countryOf));
+    final technologies = _choices(
+      experiences.expand((item) => item.technologies),
+    );
+    final types = _choices(organizations.values.map(_typeOf));
+    final industries = _choices(
+      organizations.values.map((org) => org.industry),
+    );
+
+    // Only a successful snapshot can tell us that a choice has disappeared.
+    if (experiencesReady &&
+        _draft.country.isNotEmpty &&
+        !countries.contains(_draft.country)) {
+      _draft.country = '';
+      _draft.city = '';
+    }
+    final cities = _choices(
+      experiences
+          .where(
+            (item) =>
+                _draft.country.isEmpty || _countryOf(item) == _draft.country,
+          )
+          .map(_cityOf),
+    );
+    if (experiencesReady) {
+      if (!cities.contains(_draft.city)) _draft.city = '';
+      _draft.technologies.retainWhere(technologies.contains);
+    }
+    if (organizationsReady) {
+      _draft.organizationTypes.retainWhere(types.contains);
+      _draft.industries.retainWhere(industries.contains);
+    }
+
+    final count =
+        experiencesReady && (organizationsReady || !_draft.usesOrganization)
+        ? widget.countMatches(experiences, organizations, _draft)
+        : null;
     final technologyQuery = _technologyController.text.trim().toLowerCase();
-    final matchingTechnologies = _technologies.where(
-          (technology) => technology.toLowerCase().contains(technologyQuery),
+    final matchingTechnologies = technologies.where(
+      (technology) => technology.toLowerCase().contains(technologyQuery),
     );
     final heading = Row(
       children: [
@@ -240,9 +308,27 @@ class _SearchFiltersState extends State<SearchFilters> {
       ],
     );
     final fields = <Widget>[
+      if (experienceProvider.isLoading)
+        const LinearProgressIndicator(semanticsLabel: 'Loading experiences')
+      else if (experienceError != null)
+        ErrorView(
+          message: experienceError,
+          onRetry: experienceProvider.loadExperiences,
+        )
+      else if (experiences.isEmpty)
+        const Text('No experiences available yet.'),
       _sectionLabel('Organization type'),
+      if (organizationProvider.isLoading)
+        const LinearProgressIndicator(semanticsLabel: 'Loading organizations')
+      else if (organizationError != null)
+        ErrorView(
+          message: organizationError,
+          onRetry: organizationProvider.loadOrganizations,
+        )
+      else if (organizations.isEmpty)
+        const Text('No organizations available yet.'),
       _multiSelectChips(
-        options: const ['Company', 'University', 'Research'],
+        options: types,
         selected: _draft.organizationTypes,
         clearLabel: 'All',
       ),
@@ -251,9 +337,9 @@ class _SearchFiltersState extends State<SearchFilters> {
       Row(
         children: [
           Expanded(
-            child: _locationDropdown('Country', _draft.country, _countries, (
-                value,
-                ) {
+            child: _locationDropdown('Country', _draft.country, countries, (
+              value,
+            ) {
               if (value != _draft.country) {
                 _draft.country = value;
                 _draft.city = '';
@@ -271,7 +357,7 @@ class _SearchFiltersState extends State<SearchFilters> {
       const SizedBox(height: AppSpacing.md),
       _sectionLabel('Industry'),
       _multiSelectChips(
-        options: _industries,
+        options: industries,
         selected: _draft.industries,
         clearLabel: 'Any',
       ),
@@ -362,8 +448,14 @@ class _SearchFiltersState extends State<SearchFilters> {
         const SizedBox(width: AppSpacing.sm),
         Expanded(
           child: ElevatedButton(
-            onPressed: () => Navigator.pop(context, _draft),
-            child: Text(count == 1 ? 'Show 1 result' : 'Show $count results'),
+            onPressed: count == null
+                ? null
+                : () => Navigator.pop(context, SearchFilterValues.copy(_draft)),
+            child: Text(switch (count) {
+              null => 'Show results',
+              1 => 'Show 1 result',
+              _ => 'Show $count results',
+            }),
           ),
         ),
       ],

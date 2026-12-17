@@ -1,7 +1,10 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intern_insight/data/models/experience.dart';
+import 'package:intern_insight/data/models/organization.dart';
 import 'package:intern_insight/providers/experience_provider.dart';
+import 'package:intern_insight/providers/organization_provider.dart';
+import 'package:intern_insight/screens/search/search_filters.dart';
 import 'package:intern_insight/screens/search/search_screen.dart';
 import 'package:intern_insight/widgets/experience_card.dart';
 import 'package:intern_insight/widgets/state_views.dart';
@@ -38,6 +41,38 @@ class _FakeExperienceProvider extends ChangeNotifier
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _FakeOrganizationProvider extends ChangeNotifier
+    implements OrganizationProvider {
+  @override
+  List<Organization> organizations = const [];
+
+  @override
+  bool isLoading = false;
+
+  @override
+  String? errorMessage;
+
+  int retries = 0;
+
+  @override
+  void loadOrganizations() {
+    retries++;
+    isLoading = true;
+    errorMessage = null;
+    notifyListeners();
+  }
+
+  void publish(List<Organization> items, {String? error}) {
+    organizations = List.unmodifiable(items);
+    isLoading = false;
+    errorMessage = error;
+    notifyListeners();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   final north = Experience.fromMap('north', {
     'company': 'North Labs',
@@ -54,11 +89,13 @@ void main() {
   final other = Experience.fromMap('other', {'company': 'East Studio'});
 
   late _FakeExperienceProvider provider;
+  late _FakeOrganizationProvider organizations;
 
   Future<void> openSearch(WidgetTester tester) async {
     await tester.pumpWidget(
       SearchScreen.testApp(
         provider: provider,
+        organizationProvider: organizations,
         detailBuilder: (context) {
           expect(ModalRoute.of(context)!.settings.arguments, same(south));
           return const Text('Experience detail');
@@ -69,8 +106,218 @@ void main() {
 
   setUp(() {
     provider = _FakeExperienceProvider();
+    organizations = _FakeOrganizationProvider();
     addTearDown(provider.dispose);
+    addTearDown(organizations.dispose);
   });
+
+  Future<void> openFilters(WidgetTester tester) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await openSearch(tester);
+    await tester.tap(find.text('Filters'));
+    await tester.pumpAndSettle();
+  }
+
+  Finder inSheet(String text) => find.descendant(
+    of: find.byType(SearchFilters),
+    matching: find.text(text),
+  );
+
+  final institute = Organization.fromMap('lab-doc', {
+    'type': ' Research Institute ',
+    'industry': ' Science ',
+  });
+  final linked = Experience.fromMap('linked', {
+    'organizationId': 'lab-doc',
+    'location': ' Oslo, Norway ',
+    'technologies': [' Dart ', '', 'Dart'],
+  });
+  final unlinked = Experience.fromMap('unlinked', {
+    'organizationId': 'missing',
+    'location': 'Bergen, Norway',
+    'technologies': [' SQL ', '  '],
+  });
+
+  test('experience-only criteria work without an organization', () {
+    final filters = SearchFilterValues(city: 'Bergen', technologies: ['SQL']);
+    expect(filters.matches(unlinked, const {}), isTrue);
+    filters.industries.add('Science');
+    expect(filters.matches(unlinked, const {}), isFalse);
+    expect(SearchFilterValues().matches(other, const {}), isTrue);
+  });
+
+  test('type and industry must both match the linked document', () {
+    final filters = SearchFilterValues(
+      organizationTypes: ['Research'],
+      industries: ['Science'],
+    );
+    final lookup = organizationsById([institute]);
+    expect(filters.matches(linked, lookup), isTrue);
+    filters.industries[0] = 'Energy';
+    expect(filters.matches(linked, lookup), isFalse);
+  });
+
+  testWidgets(
+    'open sheet follows organization IDs, counts and removed choices',
+    (tester) async {
+      provider.publish([linked, unlinked]);
+      await openFilters(tester);
+      expect(inSheet('No organizations available yet.'), findsOneWidget);
+      expect(inSheet('Show 2 results'), findsOneWidget);
+
+      final second = Organization.fromMap('missing', {
+        'type': 'Research',
+        'industry': 'Science',
+      });
+      organizations.publish([institute, Organization.fromMap('blank', {})]);
+      await tester.pumpAndSettle();
+      await tester.tap(inSheet('Research'));
+      await tester.pumpAndSettle();
+      expect(inSheet('Show 1 result'), findsOneWidget);
+      await tester.tap(inSheet('Science'));
+      await tester.pumpAndSettle();
+
+      organizations.publish([institute, second]);
+      await tester.pumpAndSettle();
+      expect(inSheet('Research'), findsOneWidget);
+      expect(inSheet('Science'), findsOneWidget);
+      expect(inSheet('Show 2 results'), findsOneWidget);
+      organizations.publish([institute]);
+      await tester.pumpAndSettle();
+      await tester.tap(inSheet('Show 1 result'));
+      await tester.pumpAndSettle();
+      expect(find.text('Filters 2'), findsOneWidget);
+      expect(find.byKey(const ValueKey('linked')), findsOneWidget);
+      expect(find.byKey(const ValueKey('unlinked')), findsNothing);
+
+      organizations.publish([second]);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('unlinked')), findsOneWidget);
+      expect(find.byKey(const ValueKey('linked')), findsNothing);
+      await tester.tap(find.text('Filters 2'));
+      await tester.pumpAndSettle();
+      organizations.publish([]);
+      await tester.pumpAndSettle();
+      expect(inSheet('Science'), findsNothing);
+      await tester.tap(inSheet('Show 2 results'));
+      await tester.pumpAndSettle();
+      expect(find.text('Filters'), findsOneWidget);
+    },
+  );
+
+  testWidgets('technology choices refresh while a valid draft survives', (
+    tester,
+  ) async {
+    provider.publish([linked, unlinked]);
+    await openFilters(tester);
+    expect(inSheet('Dart'), findsOneWidget);
+    organizations.publish([], error: 'Organizations unavailable');
+    await tester.pumpAndSettle();
+    await tester.tap(inSheet('SQL'));
+    await tester.pumpAndSettle();
+    expect(inSheet('Show 1 result'), findsOneWidget);
+    final added = Experience.fromMap('new', {
+      'technologies': ['SQL', 'Rust'],
+    });
+    provider.publish([linked, unlinked, added]);
+    await tester.pumpAndSettle();
+    expect(inSheet('Rust'), findsOneWidget);
+    expect(inSheet('Show 2 results'), findsOneWidget);
+    provider.publish([linked]);
+    await tester.pumpAndSettle();
+    expect(inSheet('SQL'), findsNothing);
+    expect(inSheet('Show 1 result'), findsOneWidget);
+  });
+
+  testWidgets('country limits cities and stale dropdown selections clear', (
+    tester,
+  ) async {
+    final paris = Experience.fromMap('paris', {'location': 'Paris, France'});
+    final solo = Experience.fromMap('solo', {'location': ' Lima '});
+    provider.publish([
+      linked,
+      unlinked,
+      paris,
+      solo,
+      other,
+      Experience.fromMap('blank', {'location': ' , '}),
+    ]);
+    await openFilters(tester);
+
+    Future<void> openDropdown(String label) async {
+      await tester.tap(find.byKey(ValueKey(label)));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> choose(String option) async {
+      await tester.tap(find.text(option).hitTestable());
+      await tester.pumpAndSettle();
+    }
+
+    await openDropdown('Country');
+    expect(find.text('Lima').hitTestable(), findsNothing);
+    await choose('Norway');
+    expect(inSheet('Show 2 results'), findsOneWidget);
+    await openDropdown('City');
+    expect(find.text('Paris').hitTestable(), findsNothing);
+    expect(find.text('Bergen').hitTestable(), findsOneWidget);
+    await choose('Oslo');
+    expect(inSheet('Show 1 result'), findsOneWidget);
+    await openDropdown('Country');
+    await choose('France');
+    expect(inSheet('Oslo'), findsNothing);
+    expect(inSheet('Show 1 result'), findsOneWidget);
+    await openDropdown('City');
+    await choose('Paris');
+
+    provider.publish([solo, other]);
+    await tester.pumpAndSettle();
+    expect(inSheet('Show 2 results'), findsOneWidget);
+    await openDropdown('City');
+    await choose('Lima');
+    await tester.tap(inSheet('Show 1 result'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('solo')), findsOneWidget);
+  });
+
+  testWidgets(
+    'sheet retries each source and preserves a draft through loading',
+    (tester) async {
+      provider.publish([]);
+      organizations.publish([institute]);
+      await openFilters(tester);
+      expect(inSheet('No experiences available yet.'), findsOneWidget);
+      expect(inSheet('Show 0 results'), findsOneWidget);
+      provider.publish([linked, unlinked]);
+      await tester.pumpAndSettle();
+      await tester.tap(inSheet('Research'));
+      await tester.pumpAndSettle();
+
+      organizations.publish([], error: 'Organizations unavailable');
+      await tester.pumpAndSettle();
+      expect(inSheet('Organizations unavailable'), findsOneWidget);
+      expect(inSheet('Show results'), findsOneWidget);
+      await tester.tap(inSheet('Try again'));
+      await tester.pump();
+      expect(organizations.retries, 1);
+      expect(find.bySemanticsLabel('Loading organizations'), findsOneWidget);
+      organizations.publish([institute]);
+      await tester.pumpAndSettle();
+      expect(inSheet('Show 1 result'), findsOneWidget);
+
+      provider.publish([], error: 'Experiences unavailable');
+      await tester.pumpAndSettle();
+      expect(inSheet('Experiences unavailable'), findsOneWidget);
+      await tester.tap(inSheet('Try again'));
+      await tester.pump();
+      expect(provider.retries, 1);
+      expect(find.bySemanticsLabel('Loading experiences'), findsOneWidget);
+      provider.publish([linked, unlinked]);
+      await tester.pumpAndSettle();
+      expect(inSheet('Show 1 result'), findsOneWidget);
+    },
+  );
 
   testWidgets('loading, error, retry and empty data are distinct', (
     tester,

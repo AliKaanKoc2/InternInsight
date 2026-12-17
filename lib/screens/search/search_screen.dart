@@ -4,7 +4,9 @@ import 'package:provider/provider.dart';
 import '../../core/routes/app_routes.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../data/models/experience.dart';
+import '../../data/models/organization.dart';
 import '../../providers/experience_provider.dart';
+import '../../providers/organization_provider.dart';
 import '../../widgets/experience_card.dart';
 import '../../widgets/state_views.dart';
 import 'search_filters.dart';
@@ -12,14 +14,20 @@ import 'search_filters.dart';
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
 
-  /// Hosts Search and its modal routes under one provider without starting Firebase.
+  /// Hosts Search and its modal routes under both providers without starting Firebase.
   @visibleForTesting
   static Widget testApp({
     required ExperienceProvider provider,
+    required OrganizationProvider organizationProvider,
     required WidgetBuilder detailBuilder,
   }) {
-    return ChangeNotifierProvider<ExperienceProvider>.value(
-      value: provider,
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider<ExperienceProvider>.value(value: provider),
+        ChangeNotifierProvider<OrganizationProvider>.value(
+          value: organizationProvider,
+        ),
+      ],
       child: MaterialApp(
         home: const SearchScreen(),
         routes: {AppRoutes.experienceDetail: detailBuilder},
@@ -46,6 +54,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Iterable<Experience> _matchingExperiences(
     List<Experience> experiences,
+    Map<String, Organization> organizations,
     String query,
     SearchFilterValues filters,
   ) {
@@ -53,13 +62,21 @@ class _SearchScreenState extends State<SearchScreen> {
       final matchesQuery =
           experience.company.toLowerCase().contains(query) ||
           experience.position.toLowerCase().contains(query);
-      return matchesQuery && filters.matches(experience);
+      return matchesQuery && filters.matches(experience, organizations);
     });
   }
 
-  List<Experience> _results(List<Experience> experiences) {
+  List<Experience> _results(
+    List<Experience> experiences,
+    Map<String, Organization> organizations,
+  ) {
     final query = _query;
-    final results = _matchingExperiences(experiences, query, _filters).toList();
+    final results = _matchingExperiences(
+      experiences,
+      organizations,
+      query,
+      _filters,
+    ).toList();
 
     results.sort((a, b) {
       if (_sort == 'Top rated') {
@@ -93,9 +110,6 @@ class _SearchScreenState extends State<SearchScreen> {
       isScrollControlled: true,
       useSafeArea: true,
       builder: (sheetContext) {
-        final experiences = sheetContext
-            .watch<ExperienceProvider>()
-            .experiences;
         return Padding(
           padding: EdgeInsets.only(
             bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
@@ -104,8 +118,13 @@ class _SearchScreenState extends State<SearchScreen> {
             heightFactor: 0.92,
             child: SearchFilters(
               initialValues: _filters,
-              countMatches: (draft) =>
-                  _matchingExperiences(experiences, query, draft).length,
+              countMatches: (experiences, organizations, draft) =>
+                  _matchingExperiences(
+                    experiences,
+                    organizations,
+                    query,
+                    draft,
+                  ).length,
             ),
           ),
         );
@@ -121,10 +140,13 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<ExperienceProvider>();
+    final organizations = context.watch<OrganizationProvider>();
     final experiences = provider.experiences;
     final error = provider.errorMessage;
     final ready = !provider.isLoading && error == null;
-    final results = ready ? _results(experiences) : const <Experience>[];
+    final results = ready
+        ? _results(experiences, organizationsById(organizations.organizations))
+        : const <Experience>[];
     final chips = buildSearchFilterChips(_filters, setState);
     return Scaffold(
       appBar: AppBar(title: const Text('Search')),
