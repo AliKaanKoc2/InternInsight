@@ -4,7 +4,7 @@ import '../../core/routes/app_routes.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
-import '../../data/followed_organizations.dart';
+import '../../providers/user_collection_provider.dart';
 
 import 'package:provider/provider.dart';
 
@@ -37,6 +37,48 @@ class _OrganizationDetailScreenState extends State<OrganizationDetailScreen> {
     if (difficulty == 'Easy') return 2;
     if (difficulty == 'Challenging') return 4;
     return 3;
+  }
+
+  bool _isUpdatingFollow = false;
+
+  Future<void> _toggleFollow(String organizationId) async {
+    if (_isUpdatingFollow) return;
+
+    final provider = context.read<FollowedOrganizationsProvider>();
+
+    final wasFollowing = provider.contains(organizationId);
+
+    setState(() {
+      _isUpdatingFollow = true;
+    });
+
+    try {
+      await provider.toggle(organizationId);
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            wasFollowing
+                ? 'Organization unfollowed.'
+                : 'Organization followed.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unable to update following status.')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isUpdatingFollow = false;
+        });
+      }
+    }
   }
 
   @override
@@ -98,23 +140,39 @@ class _OrganizationDetailScreenState extends State<OrganizationDetailScreen> {
           ),
           const SizedBox(height: AppSpacing.md),
 
-          ListenableBuilder(
-            listenable: followedOrganizations,
-            builder: (context, child) {
-              final isFollowing = followedOrganizations.contains(
-                organization.id,
-              );
+          Consumer<FollowedOrganizationsProvider>(
+            builder: (context, provider, child) {
+              if (provider.isLoading || _isUpdatingFollow) {
+                return const Center(
+                  child: SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                );
+              }
+
+              if (provider.errorMessage != null) {
+                return OutlinedButton(
+                  onPressed: provider.loadItems,
+                  child: const Text('Try again'),
+                );
+              }
+
+              final isFollowing = provider.contains(organization.id);
+
               if (isFollowing) {
                 return OutlinedButton(
                   onPressed: () {
-                    followedOrganizations.toggle(organization);
+                    _toggleFollow(organization.id);
                   },
                   child: const Text('Following'),
                 );
               }
+
               return ElevatedButton(
                 onPressed: () {
-                  followedOrganizations.toggle(organization);
+                  _toggleFollow(organization.id);
                 },
                 child: const Text('Follow'),
               );
