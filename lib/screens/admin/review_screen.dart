@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
-import '../../data/mock_verification_requests.dart';
 import '../../data/models/verification_request.dart';
-import '../../core/routes/app_routes.dart';
-import '../../data/mock_data.dart';
-import '../../data/models/experience.dart';
+import '../../providers/admin_provider.dart';
+import '../../providers/verification_provider.dart';
+import '../../widgets/state_views.dart';
 
 class ReviewScreen extends StatefulWidget {
   final VerificationRequest? request;
@@ -20,220 +20,378 @@ class ReviewScreen extends StatefulWidget {
 
 class _ReviewScreenState extends State<ReviewScreen> {
   final _formKey = GlobalKey<FormState>();
+  final _reasonController = TextEditingController();
 
-  // "Are you sure?" dialog, used by both Approve and Reject
-  void _confirm(String action) {
-    showDialog(
+  bool _isSubmitting = false;
+
+  @override
+  void dispose() {
+    _reasonController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _reviewRequest(
+    VerificationRequest request, {
+    required bool approve,
+  }) async {
+    if (_isSubmitting) return;
+
+    if (!approve && !_formKey.currentState!.validate()) {
+      return;
+    }
+
+    final reason = _reasonController.text.trim();
+
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: const Text('Are you sure?'),
+          title: Text(approve ? 'Approve request?' : 'Reject request?'),
           content: Text(
-            action == 'Approve'
-                ? 'The post will get the verified badge.'
-                : 'The student will see your reason in My requests.',
+            approve
+                ? 'Are you sure you want to approve this verification request?'
+                : 'Are you sure you want to reject this verification request?\n\nReason: $reason',
           ),
           actions: [
             TextButton(
               onPressed: () {
-                Navigator.pop(dialogContext);
+                Navigator.pop(dialogContext, false);
               },
               child: const Text('Cancel'),
             ),
             TextButton(
               onPressed: () {
-                Navigator.pop(dialogContext);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      action == 'Approve'
-                          ? 'Request approved'
-                          : 'Request rejected',
-                    ),
-                  ),
-                );
-                Navigator.pop(context);
+                Navigator.pop(dialogContext, true);
               },
-              child: Text(action),
+              child: Text(approve ? 'Approve' : 'Reject'),
             ),
           ],
         );
       },
     );
-  }
 
-  void _reject() {
-    // reason is required only for reject
-    if (_formKey.currentState!.validate()) {
-      _confirm('Reject');
+    if (!mounted || confirmed != true || _isSubmitting) {
+      return;
     }
-  }
 
-  void _openDocument(String fileName) {
-    showDialog(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: Text(fileName),
-          content: Container(
-            height: 320,
-            color: AppColors.border,
-            child: const Center(
-              child: Icon(
-                Icons.description_outlined,
-                size: 64,
-                color: AppColors.textSecondary,
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(dialogContext);
-              },
-              child: const Text('Close'),
-            ),
-          ],
-        );
-      },
+    final adminProvider = context.read<AdminProvider>();
+    final verificationProvider = context.read<VerificationProvider>();
+
+    final isPending = verificationProvider.allRequests.any(
+      (item) => item.id == request.id && item.status == 'Pending',
     );
+
+    if (!adminProvider.isAdmin || !isPending) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('This request cannot be reviewed anymore.'),
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      _isSubmitting = true;
+    });
+
+    try {
+      if (approve) {
+        await verificationProvider.approve(request.id);
+      } else {
+        await verificationProvider.reject(request.id, reason);
+      }
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            approve
+                ? 'Verification request approved.'
+                : 'Verification request rejected.',
+          ),
+        ),
+      );
+
+      Navigator.pop(context);
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to update the request. Please try again.'),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+        });
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    // opened from 14 with a request, falls back to the first one
-    final current = widget.request ?? mockVerificationRequests.first;
+    final adminProvider = context.watch<AdminProvider>();
+
+    final verificationProvider = context.watch<VerificationProvider>();
+
+    if (adminProvider.isLoading) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Review request')),
+        body: const LoadingView(),
+      );
+    }
+
+    if (adminProvider.errorMessage != null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Review request')),
+        body: ErrorView(
+          message: adminProvider.errorMessage!,
+          onRetry: adminProvider.loadAdminStatus,
+        ),
+      );
+    }
+
+    if (!adminProvider.isAdmin) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Review request')),
+        body: const EmptyView(
+          icon: Icons.lock_outline,
+          message: 'You do not have permission to access this page.',
+        ),
+      );
+    }
+
+    if (verificationProvider.isAdminLoading) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Review request')),
+        body: const LoadingView(),
+      );
+    }
+
+    if (verificationProvider.adminErrorMessage != null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Review request')),
+        body: ErrorView(
+          message: verificationProvider.adminErrorMessage!,
+          onRetry: verificationProvider.loadAllRequests,
+        ),
+      );
+    }
+
+    final arguments = ModalRoute.of(context)?.settings.arguments;
+
+    final selectedRequest =
+        widget.request ?? (arguments is VerificationRequest ? arguments : null);
+
+    final current = verificationProvider.allRequests
+        .where((item) => item.id == selectedRequest?.id)
+        .firstOrNull;
+
+    if (current == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Review request')),
+        body: const EmptyView(
+          icon: Icons.description_outlined,
+          message: 'Verification request not found.',
+        ),
+      );
+    }
+
     final isPending = current.status == 'Pending';
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Review request')),
-      body: ListView(
-        padding: AppSpacing.screen,
-        children: [
-          ListTile(
-            leading: const Icon(Icons.account_circle, size: 40),
-            title: Text(current.studentName, style: AppTextStyles.heading),
-            subtitle: Text(
-              '${current.studentInfo} · Submitted ${current.submittedAt}',
-              style: AppTextStyles.caption,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.sm),
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        title: const Text('Review request', style: AppTextStyles.title),
+      ),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: AppSpacing.screen,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Student information', style: AppTextStyles.heading),
+              const SizedBox(height: AppSpacing.sm),
 
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Post being verified', style: AppTextStyles.label),
-                  const SizedBox(height: AppSpacing.sm),
-                  Text(
-                    '${current.organizationName} · ${current.department}',
-                    style: AppTextStyles.heading,
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  child: Row(
+                    children: [
+                      const CircleAvatar(child: Icon(Icons.person)),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              current.studentName,
+                              style: AppTextStyles.label,
+                            ),
+                            const SizedBox(height: AppSpacing.xs),
+                            Text(
+                              current.studentInfo,
+                              style: AppTextStyles.caption,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    '${current.role} · ${current.period}',
-                    style: AppTextStyles.caption,
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  TextButton(
-                    onPressed: () {
-                      // mock: open the post of the same company, or the first one
-                      Experience post = mockExperiences.first;
-                      for (final experience in mockExperiences) {
-                        if (experience.company == current.organizationName) {
-                          post = experience;
-                        }
-                      }
-                      Navigator.pushNamed(
-                        context,
-                        AppRoutes.experienceDetail,
-                        arguments: post,
-                      );
-                    },
-                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                    child: const Text(
-                      'View post ›',
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.md),
 
-          // document
-          const Text('Document', style: AppTextStyles.label),
-          const SizedBox(height: AppSpacing.sm),
-          Card(
-            child: ListTile(
-              leading: const Icon(
-                Icons.description_outlined,
-                size: 40,
-                color: AppColors.primary,
+              const SizedBox(height: AppSpacing.lg),
+
+              const Text(
+                'Internship information',
+                style: AppTextStyles.heading,
               ),
-              title: Text(current.documentName),
-              subtitle: const Text('Press to open full screen'),
-              onTap: () {
-                _openDocument(current.documentName);
-              },
-            ),
-          ),
-          const SizedBox(height: AppSpacing.lg),
+              const SizedBox(height: AppSpacing.sm),
 
-          if (isPending)
-            Form(
-              key: _formKey,
-              child: Column(
-                children: [
-                  TextFormField(
-                    maxLines: 3,
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _InfoRow(
+                        label: 'Organization',
+                        value: current.organizationName,
+                      ),
+                      _InfoRow(label: 'Department', value: current.department),
+                      _InfoRow(label: 'Role', value: current.role),
+                      _InfoRow(label: 'Period', value: current.period),
+                      _InfoRow(label: 'Submitted', value: current.submittedAt),
+                      _InfoRow(label: 'Status', value: current.status),
+                    ],
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: AppSpacing.lg),
+
+              const Text('Supporting document', style: AppTextStyles.heading),
+              const SizedBox(height: AppSpacing.sm),
+
+              Card(
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.description_outlined,
+                    color: AppColors.primary,
+                  ),
+                  title: Text(
+                    current.documentName.trim().isEmpty
+                        ? 'No document provided'
+                        : current.documentName,
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: AppSpacing.lg),
+
+              if (isPending) ...[
+                const Text('Review decision', style: AppTextStyles.heading),
+                const SizedBox(height: AppSpacing.sm),
+
+                Form(
+                  key: _formKey,
+                  child: TextFormField(
+                    controller: _reasonController,
+                    enabled: !_isSubmitting,
+                    minLines: 3,
+                    maxLines: 5,
+                    maxLength: 500,
                     decoration: const InputDecoration(
-                      labelText: 'Reason (required to reject)',
-                      hintText: 'e.g. document does not match the post',
+                      labelText: 'Rejection reason',
+                      hintText: 'Required only when rejecting',
+                      alignLabelWithHint: true,
                     ),
                     validator: (value) {
                       if (value == null || value.trim().isEmpty) {
                         return 'Write a reason to reject this request.';
                       }
+
                       return null;
                     },
                   ),
-                  const SizedBox(height: AppSpacing.lg),
+                ),
+
+                const SizedBox(height: AppSpacing.md),
+
+                if (_isSubmitting)
+                  const LoadingView()
+                else
                   Row(
                     children: [
                       Expanded(
-                        child: OutlinedButton(
-                          onPressed: _reject,
+                        child: OutlinedButton.icon(
+                          onPressed: () {
+                            _reviewRequest(current, approve: false);
+                          },
+                          icon: const Icon(Icons.close),
+                          label: const Text('Reject'),
                           style: OutlinedButton.styleFrom(
                             foregroundColor: AppColors.error,
                           ),
-                          child: const Text('Reject'),
                         ),
                       ),
                       const SizedBox(width: AppSpacing.md),
                       Expanded(
-                        child: ElevatedButton(
+                        child: FilledButton.icon(
                           onPressed: () {
-                            _confirm('Approve');
+                            _reviewRequest(current, approve: true);
                           },
-                          child: const Text('Approve'),
+                          icon: const Icon(Icons.check),
+                          label: const Text('Approve'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.success,
+                          ),
                         ),
                       ),
                     ],
                   ),
+              ] else ...[
+                Text(
+                  'This request was ${current.status.toLowerCase()}.',
+                  style: AppTextStyles.heading,
+                ),
+
+                if (current.status == 'Rejected' &&
+                    current.rejectReason != null) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  const Text('Rejection reason', style: AppTextStyles.label),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(current.rejectReason!, style: AppTextStyles.body),
                 ],
-              ),
-            )
-          else
-            Text(
-              'This request was ${current.status.toLowerCase()}.',
-              style: AppTextStyles.caption,
-              textAlign: TextAlign.center,
-            ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _InfoRow({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: AppTextStyles.caption),
+          const SizedBox(height: AppSpacing.xs),
+          Text(value.isEmpty ? '-' : value, style: AppTextStyles.body),
         ],
       ),
     );
