@@ -21,6 +21,21 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == uid;
     }
 
+    function isAdmin() {
+      return request.auth != null &&
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+
+    // Admin membership is managed through Firebase Console.
+    match /admins/{uid} {
+      allow get: if request.auth != null
+          && request.auth.uid == uid;
+
+      allow list: if false;
+      allow write: if false;
+    }
+
     // ---------------------------------------------------------------------
     // Student profiles: each user can only read and write their own profile.
     // The UID is the document ID, so it is not stored as a field.
