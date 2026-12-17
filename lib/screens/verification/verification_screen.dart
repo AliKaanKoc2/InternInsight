@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
-import '../../data/mock_data.dart';
-import '../../data/mock_verification_requests.dart';
+import '../../data/models/organization.dart';
 import '../../data/models/verification_request.dart';
+import '../../providers/auth_provider.dart';
+import '../../providers/organization_provider.dart';
+import '../../providers/verification_provider.dart';
+import '../../widgets/state_views.dart';
 
 class VerificationScreen extends StatefulWidget {
   const VerificationScreen({super.key});
@@ -16,20 +20,21 @@ class VerificationScreen extends StatefulWidget {
 
 class _VerificationScreenState extends State<VerificationScreen> {
   final _formKey = GlobalKey<FormState>();
+  final _roleController = TextEditingController();
+  final _departmentController = TextEditingController();
+  final _periodController = TextEditingController();
+
+  Organization? _organization;
   String? _fileName;
   bool _showFileError = false;
+  bool _isSubmitting = false;
 
-  // mock: the logged-in student's requests
-  final List<String> _myRequestIds = ['req_001', 'req_005', 'req_006'];
-
-  List<VerificationRequest> get _myRequests {
-    final List<VerificationRequest> result = [];
-    for (final request in mockVerificationRequests) {
-      if (_myRequestIds.contains(request.id)) {
-        result.add(request);
-      }
-    }
-    return result;
+  @override
+  void dispose() {
+    _roleController.dispose();
+    _departmentController.dispose();
+    _periodController.dispose();
+    super.dispose();
   }
 
   Color _statusColor(String status) {
@@ -38,7 +43,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
     return AppColors.warning;
   }
 
-  // UI only for now: pressing the box pretends a file was picked
+  // No file storage on the free plan: we only keep the document name.
   void _pickFile() {
     setState(() {
       _fileName = 'internship_certificate.pdf';
@@ -46,22 +51,61 @@ class _VerificationScreenState extends State<VerificationScreen> {
     });
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     final formValid = _formKey.currentState!.validate();
     setState(() {
       _showFileError = _fileName == null;
     });
     if (!formValid || _fileName == null) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Request submitted')),
+    final profile = context.read<AuthProvider>().profile;
+    final organization = _organization!;
+
+    final request = VerificationRequest(
+      id: '',
+      organizationId: organization.id,
+      organizationName: organization.name,
+      studentName: profile?.fullName ?? '',
+      studentInfo: profile == null
+          ? ''
+          : '${profile.major} · Class of ${profile.graduationYear ?? '-'}',
+      department: _departmentController.text.trim(),
+      role: _roleController.text.trim(),
+      period: _periodController.text.trim(),
+      submittedAt: '',
+      documentName: _fileName!,
+      status: 'Pending',
     );
-    Navigator.pop(context);
+
+    setState(() => _isSubmitting = true);
+    try {
+      await context.read<VerificationProvider>().submitRequest(request);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Request submitted')),
+      );
+      _formKey.currentState!.reset();
+      _roleController.clear();
+      _departmentController.clear();
+      _periodController.clear();
+      setState(() {
+        _organization = null;
+        _fileName = null;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not submit the request. Try again.')),
+      );
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final requests = _myRequests;
+    final organizations = context.watch<OrganizationProvider>().organizations;
+    final verification = context.watch<VerificationProvider>();
 
     return Scaffold(
       appBar: AppBar(title: const Text('Verify internship')),
@@ -70,28 +114,66 @@ class _VerificationScreenState extends State<VerificationScreen> {
         children: [
           Form(
             key: _formKey,
-            child: DropdownButtonFormField<String>(
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Internship'),
-              hint: const Text('Select an internship'),
-              items: [
-                for (final experience in mockExperiences)
-                  DropdownMenuItem(
-                    value: experience.id,
-                    child: Text(
-                      '${experience.company} · ${experience.position}',
-                      overflow: TextOverflow.ellipsis,
-                    ),
+            child: Column(
+              children: [
+                DropdownButtonFormField<Organization>(
+                  isExpanded: true,
+                  initialValue: _organization,
+                  decoration: const InputDecoration(labelText: 'Organization'),
+                  hint: const Text('Select an organization'),
+                  items: [
+                    for (final organization in organizations)
+                      DropdownMenuItem(
+                        value: organization,
+                        child: Text(
+                          organization.name,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (value) => setState(() => _organization = value),
+                  validator: (value) =>
+                  value == null ? 'Select the organization.' : null,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                TextFormField(
+                  controller: _roleController,
+                  decoration: const InputDecoration(
+                    labelText: 'Role',
+                    hintText: 'e.g. Software Engineering Intern',
                   ),
+                  validator: (value) => (value == null || value.trim().isEmpty)
+                      ? 'Enter your role.'
+                      : null,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                TextFormField(
+                  controller: _departmentController,
+                  decoration: const InputDecoration(
+                    labelText: 'Department',
+                    hintText: 'e.g. Engineering',
+                  ),
+                  validator: (value) => (value == null || value.trim().isEmpty)
+                      ? 'Enter the department.'
+                      : null,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                TextFormField(
+                  controller: _periodController,
+                  decoration: const InputDecoration(
+                    labelText: 'Period',
+                    hintText: 'e.g. Jul – Aug 2026',
+                  ),
+                  validator: (value) => (value == null || value.trim().isEmpty)
+                      ? 'Enter the internship period.'
+                      : null,
+                ),
               ],
-              onChanged: (_) {},
-              validator: (value) =>
-              value == null ? 'Select the internship to verify.' : null,
             ),
           ),
           const SizedBox(height: AppSpacing.md),
 
-          // upload box
+          // document box (name only)
           Card(
             child: ListTile(
               leading: Icon(
@@ -121,8 +203,14 @@ class _VerificationScreenState extends State<VerificationScreen> {
           ),
           const SizedBox(height: AppSpacing.lg),
           ElevatedButton(
-            onPressed: _submit,
-            child: const Text('Submit request'),
+            onPressed: _isSubmitting ? null : _submit,
+            child: _isSubmitting
+                ? const SizedBox(
+              height: 20,
+              width: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+                : const Text('Submit request'),
           ),
           const SizedBox(height: AppSpacing.xl),
 
@@ -132,31 +220,44 @@ class _VerificationScreenState extends State<VerificationScreen> {
               const Expanded(
                 child: Text('My requests', style: AppTextStyles.heading),
               ),
-              Text('${requests.length} total', style: AppTextStyles.caption),
+              Text(
+                '${verification.myRequests.length} total',
+                style: AppTextStyles.caption,
+              ),
             ],
           ),
           const SizedBox(height: AppSpacing.sm),
-          for (final request in requests)
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-              child: Card(
-                child: ListTile(
-                  titleAlignment: ListTileTitleAlignment.center,
-                  title: Text(request.organizationName),
-                  subtitle: Text(
-                    '${request.role}\nSubmitted ${request.submittedAt}',
-                  ),
-                  isThreeLine: true,
-                  trailing: Text(
-                    request.status,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: _statusColor(request.status),
+          if (verification.isLoading)
+            const LoadingView()
+          else if (verification.errorMessage != null)
+            ErrorView(
+              message: verification.errorMessage!,
+              onRetry: verification.loadMyRequests,
+            )
+          else if (verification.myRequests.isEmpty)
+              const EmptyView(message: 'No verification requests yet.')
+            else
+              for (final request in verification.myRequests)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  child: Card(
+                    child: ListTile(
+                      titleAlignment: ListTileTitleAlignment.center,
+                      title: Text(request.organizationName),
+                      subtitle: Text(
+                        '${request.role}\nSubmitted ${request.submittedAt}',
+                      ),
+                      isThreeLine: true,
+                      trailing: Text(
+                        request.status,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: _statusColor(request.status),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ),
         ],
       ),
     );
