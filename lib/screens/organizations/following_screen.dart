@@ -1,69 +1,96 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../../core/routes/app_routes.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
-import '../../data/followed_organizations.dart';
-import '../../core/routes/app_routes.dart';
-import '../../data/mock_data.dart';
+import '../../data/models/organization.dart';
+import '../../providers/experience_provider.dart';
+import '../../providers/organization_provider.dart';
+import '../../providers/user_collection_provider.dart';
+import '../../widgets/state_views.dart';
 
 class FollowingScreen extends StatelessWidget {
   const FollowingScreen({super.key});
 
+  Future<void> _unfollow(BuildContext context, String organizationId) async {
+    try {
+      await context.read<FollowedOrganizationsProvider>().remove(
+        organizationId,
+      );
+
+      if (!context.mounted) return;
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Organization unfollowed.')));
+    } catch (e) {
+      if (!context.mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unable to unfollow organization.')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final followingProvider = context.watch<FollowedOrganizationsProvider>();
+
+    final organizationProvider = context.watch<OrganizationProvider>();
+
+    final experienceProvider = context.watch<ExperienceProvider>();
+
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text(
-          'Following',
-          style: AppTextStyles.title,
-        ),
+        title: const Text('Following', style: AppTextStyles.title),
       ),
       body: SafeArea(
-        child: ListenableBuilder(
-          listenable: followedOrganizations,
-          builder: (context, child) {
-            final organizations = followedOrganizations.items;
+        child: Builder(
+          builder: (context) {
+            if (followingProvider.isLoading || organizationProvider.isLoading) {
+              return const LoadingView();
+            }
+
+            if (followingProvider.errorMessage != null) {
+              return ErrorView(
+                message: followingProvider.errorMessage!,
+                onRetry: followingProvider.loadItems,
+              );
+            }
+
+            if (organizationProvider.errorMessage != null) {
+              return ErrorView(
+                message: organizationProvider.errorMessage!,
+                onRetry: organizationProvider.loadOrganizations,
+              );
+            }
+
+            final organizations = followingProvider.ids
+                .map(organizationProvider.getOrganizationById)
+                .whereType<Organization>()
+                .toList();
 
             if (organizations.isEmpty) {
-              return const Center(
-                child: SingleChildScrollView(
-                  padding: AppSpacing.screen,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.business_outlined,
-                        size: 56,
-                        color: AppColors.textSecondary,
-                      ),
-                      SizedBox(height: AppSpacing.md),
-                      Text(
-                        'No organizations followed yet',
-                        style: AppTextStyles.heading,
-                        textAlign: TextAlign.center,
-                      ),
-                      SizedBox(height: AppSpacing.sm),
-                      Text(
-                        'Follow organizations to find them here.',
-                        style: AppTextStyles.body,
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ),
-                ),
+              return const EmptyView(
+                icon: Icons.business_outlined,
+                message:
+                    'No organizations followed yet.\n'
+                    'Follow organizations to find them here.',
               );
             }
 
             return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Padding(
                   padding: AppSpacing.screen,
                   child: Text(
-                    'Following ${organizations.length} organizations',
-                    style: AppTextStyles.label,
+                    'Following ${organizations.length} '
+                    '${organizations.length == 1 ? 'organization' : 'organizations'}',
+                    style: AppTextStyles.body,
                   ),
                 ),
                 Expanded(
@@ -75,21 +102,23 @@ class FollowingScreen extends StatelessWidget {
                     },
                     itemBuilder: (context, index) {
                       final organization = organizations[index];
-                      final organizationExperiences = mockExperiences
-                          .where((experience) => experience.organizationId == organization.id)
-                          .toList();
 
-                      final averageRating = organizationExperiences.isEmpty
-                          ? null
-                          : organizationExperiences
-                          .fold<double>(0, (sum, experience) => sum + experience.rating) /
-                          organizationExperiences.length;
+                      final organizationExperiences = experienceProvider
+                          .getExperiencesByOrganization(organization.id);
 
                       final experienceCount = organizationExperiences.length;
 
-                      final experienceCountLabel = experienceCount == 1
-                          ? '1 experience'
-                          : '$experienceCount experiences';
+                      final averageRating = organizationExperiences.isEmpty
+                          ? null
+                          : organizationExperiences.fold<double>(
+                                  0,
+                                  (sum, experience) => sum + experience.rating,
+                                ) /
+                                experienceCount;
+
+                      final ratingText = averageRating == null
+                          ? 'No ratings yet'
+                          : '★ ${averageRating.toStringAsFixed(1)}';
 
                       return Card(
                         key: ValueKey(organization.id),
@@ -104,17 +133,17 @@ class FollowingScreen extends StatelessWidget {
                           child: Padding(
                             padding: const EdgeInsets.all(AppSpacing.md),
                             child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
                                 const Icon(
-                                  Icons.business_outlined,
+                                  Icons.business,
                                   size: 32,
                                   color: AppColors.primary,
                                 ),
-                                const SizedBox(width: AppSpacing.md),
+                                const SizedBox(width: AppSpacing.sm),
                                 Expanded(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Text(
                                         organization.name,
@@ -122,20 +151,26 @@ class FollowingScreen extends StatelessWidget {
                                       ),
                                       const SizedBox(height: AppSpacing.xs),
                                       Text(
-                                        '${organization.industry} • ${organization.location}',
+                                        '${organization.industry} • '
+                                        '${organization.location}',
                                         style: AppTextStyles.caption,
                                       ),
                                       const SizedBox(height: AppSpacing.xs),
                                       Text(
-                                        averageRating == null
-                                            ? 'No reviews yet • $experienceCountLabel'
-                                            : '★ ${averageRating.toStringAsFixed(1)} • $experienceCountLabel',
+                                        experienceProvider.isLoading
+                                            ? 'Loading ratings...'
+                                            : experienceProvider.errorMessage !=
+                                                  null
+                                            ? 'Ratings unavailable'
+                                            : '$ratingText • '
+                                                  '$experienceCount '
+                                                  '${experienceCount == 1 ? 'experience' : 'experiences'}',
                                         style: AppTextStyles.caption,
                                       ),
-                                      const SizedBox(height: AppSpacing.sm),
                                     ],
                                   ),
                                 ),
+                                const SizedBox(width: AppSpacing.sm),
                                 OutlinedButton(
                                   style: OutlinedButton.styleFrom(
                                     minimumSize: const Size(0, 36),
@@ -144,7 +179,7 @@ class FollowingScreen extends StatelessWidget {
                                     ),
                                   ),
                                   onPressed: () {
-                                    followedOrganizations.remove(organization.id);
+                                    _unfollow(context, organization.id);
                                   },
                                   child: const Text('Unfollow'),
                                 ),

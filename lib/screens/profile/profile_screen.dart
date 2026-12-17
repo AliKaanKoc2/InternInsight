@@ -4,13 +4,14 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../core/routes/app_routes.dart';
-import '../../data/mock_data.dart';
+import '../../data/models/student_profile.dart';
 import '../../widgets/experience_card.dart';
 import '../../providers/user_collection_provider.dart';
 
 import 'package:provider/provider.dart';
 
 import '../../providers/experience_provider.dart';
+import '../../providers/admin_provider.dart';
 import '../../data/models/experience.dart';
 import '../../widgets/state_views.dart';
 import '../../providers/auth_provider.dart';
@@ -23,12 +24,8 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  String _name = 'Example Student';
-  String _major = 'Computer Science';
-  int _graduationYear = 2027;
-
-  String get _initials {
-    final words = _name.trim().split(RegExp(r'\s+'));
+  String _initials(String name) {
+    final words = name.trim().split(RegExp(r'\s+'));
 
     return words
         .where((word) => word.isNotEmpty)
@@ -37,12 +34,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
         .join();
   }
 
-  Future<void> _editProfile() async {
+  Future<void> _editProfile(StudentProfile profile) async {
     final formKey = GlobalKey<FormState>();
 
-    String editedName = _name;
-    String editedMajor = _major;
-    int editedYear = _graduationYear;
+    String editedName = profile.fullName;
+    String editedMajor = profile.major;
+    int? editedYear = profile.graduationYear;
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -60,7 +57,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   const SizedBox(height: 2),
 
                   TextFormField(
-                    initialValue: _name,
+                    initialValue: profile.fullName,
                     decoration: const InputDecoration(
                       isDense: true,
                       contentPadding: EdgeInsets.symmetric(
@@ -83,7 +80,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   const SizedBox(height: 2),
 
                   TextFormField(
-                    initialValue: _major,
+                    initialValue: profile.major,
                     decoration: const InputDecoration(
                       isDense: true,
                       contentPadding: EdgeInsets.symmetric(
@@ -106,7 +103,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   const SizedBox(height: 2),
 
                   TextFormField(
-                    initialValue: _graduationYear.toString(),
+                    initialValue: profile.graduationYear?.toString() ?? '',
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
                       isDense: true,
@@ -154,11 +151,34 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     if (!mounted || confirmed != true) return;
 
-    setState(() {
-      _name = editedName;
-      _major = editedMajor;
-      _graduationYear = editedYear;
-    });
+    final authProvider = context.read<AuthProvider>();
+
+    if (authProvider.uid != profile.uid || authProvider.isBusy) {
+      return;
+    }
+
+    final updatedProfile = StudentProfile(
+      uid: profile.uid,
+      email: profile.email,
+      fullName: editedName,
+      major: editedMajor,
+      graduationYear: editedYear,
+    );
+
+    await authProvider.saveProfile(updatedProfile);
+
+    if (!mounted || authProvider.uid != profile.uid) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          authProvider.profileStatus == ProfileStatus.ready
+              ? 'Profile updated successfully.'
+              : authProvider.profileError ??
+                    'Unable to confirm profile update.',
+        ),
+      ),
+    );
   }
 
   Future<void> _deleteExperience(Experience experience) async {
@@ -215,6 +235,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final authProvider = context.watch<AuthProvider>();
+    final isAdmin = context.watch<AdminProvider>().isAdmin;
+    final profile = authProvider.profile;
+
+    if (authProvider.profileStatus == ProfileStatus.loading ||
+        authProvider.profileStatus == ProfileStatus.idle) {
+      return const Scaffold(body: SafeArea(child: LoadingView()));
+    }
+
+    if (authProvider.profileStatus == ProfileStatus.loadFailed ||
+        profile == null) {
+      return Scaffold(
+        body: SafeArea(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              ErrorView(
+                message:
+                    authProvider.profileError ??
+                    'Your profile could not be found.',
+                onRetry: authProvider.reloadProfile,
+              ),
+              TextButton(
+                onPressed: authProvider.signOut,
+                child: const Text('Log out'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     final experienceProvider = context.watch<ExperienceProvider>();
 
     final savedProvider = context.watch<SavedExperiencesProvider>();
@@ -245,7 +297,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     radius: 28,
                     backgroundColor: AppColors.primary,
                     child: Text(
-                      _initials,
+                      _initials(profile.fullName),
                       style: const TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
@@ -258,17 +310,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(_name, style: AppTextStyles.heading),
+                        Text(profile.fullName, style: AppTextStyles.heading),
                         SizedBox(height: AppSpacing.xs),
                         Text(
-                          '$_major • Class of $_graduationYear',
+                          '${profile.major} • Class of ${profile.graduationYear ?? '-'}',
                           style: AppTextStyles.caption,
                         ),
                         SizedBox(height: AppSpacing.xs),
-                        Text(
-                          'student@example.com',
-                          style: AppTextStyles.caption,
-                        ),
+                        Text(profile.email, style: AppTextStyles.caption),
                       ],
                     ),
                   ),
@@ -279,10 +328,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton(
-                  onPressed: _editProfile,
+                  onPressed: authProvider.isBusy
+                      ? null
+                      : () => _editProfile(profile),
                   child: const Text('Edit profile'),
                 ),
               ),
+
+              if (authProvider.profileStatus == ProfileStatus.saving)
+                const LinearProgressIndicator(),
+
+              if (authProvider.profileStatus == ProfileStatus.saveFailed)
+                ErrorView(
+                  message:
+                      authProvider.profileError ??
+                      'Unable to save your profile.',
+                  onRetry: authProvider.retryProfileSave,
+                ),
 
               const Divider(color: AppColors.border),
 
@@ -356,7 +418,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 },
               ),
 
-              if (mockIsAdmin)
+              if (isAdmin)
                 ListTile(
                   leading: const Icon(
                     Icons.admin_panel_settings_outlined,
