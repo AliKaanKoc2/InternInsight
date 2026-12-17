@@ -87,24 +87,10 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && request.resource.data.isVerified == false;
 
-      allow update: if isAdmin()
-              && resource.data.status == 'Pending'
-              && request.resource.data.diff(resource.data).affectedKeys()
-                    .hasOnly(['status', 'rejectReason'])
-              && (
-                (
-                  request.resource.data.status == 'Approved'
-                  && request.resource.data.get('rejectReason', null) == null
-                )
-                ||
-                (
-                  request.resource.data.status == 'Rejected'
-                  && request.resource.data.rejectReason is string
-                  && request.resource.data.rejectReason.size() > 0
-                  && request.resource.data.rejectReason.matches('(?s).*\\S.*')
-                  && request.resource.data.rejectReason.size() <= 500
-                )
-              );
+      allow update: if signedIn()
+        && resource.data.authorId == request.auth.uid
+        && !request.resource.data.diff(resource.data).affectedKeys()
+              .hasAny(['authorId', 'createdAt', 'isVerified']);
 
       allow delete: if signedIn()
         && resource.data.authorId == request.auth.uid;
@@ -133,9 +119,23 @@ service cloud.firestore {
         && request.resource.data.submittedAt == request.time;
 
       allow update: if isAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['status', 'rejectReason'])
-        && request.resource.data.status in ['Approved', 'Rejected'];
+              && resource.data.status == 'Pending'
+              && request.resource.data.diff(resource.data).affectedKeys()
+                    .hasOnly(['status', 'rejectReason'])
+              && (
+                (
+                  request.resource.data.status == 'Approved'
+                  && request.resource.data.get('rejectReason', null) == null
+                )
+                ||
+                (
+                  request.resource.data.status == 'Rejected'
+                  && request.resource.data.rejectReason is string
+                  && request.resource.data.rejectReason.size() > 0
+                  && request.resource.data.rejectReason.matches('(?s).*\\S.*')
+                  && request.resource.data.rejectReason.size() <= 500
+                )
+              );
     }
   }
 }
