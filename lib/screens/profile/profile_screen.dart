@@ -11,6 +11,7 @@ import '../../providers/user_collection_provider.dart';
 import 'package:provider/provider.dart';
 
 import '../../providers/experience_provider.dart';
+import '../../providers/admin_provider.dart';
 import '../../data/models/experience.dart';
 import '../../widgets/state_views.dart';
 import '../../providers/auth_provider.dart';
@@ -235,6 +236,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final authProvider = context.watch<AuthProvider>();
+    final isAdmin = context.watch<AdminProvider>().isAdmin;
     final profile = authProvider.profile;
 
     if (authProvider.profileStatus == ProfileStatus.loading ||
@@ -415,6 +417,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   Navigator.pushNamed(context, AppRoutes.verification);
                 },
               ),
+
+              if (isAdmin)
+                ListTile(
+                  leading: const Icon(
+                    Icons.admin_panel_settings_outlined,
+                    color: AppColors.primary,
+                  ),
+                  title: const Text(
+                    'Admin verification',
+                    style: AppTextStyles.body,
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.pushNamed(context, AppRoutes.admin);
+                  },
+                ),
 
               const SizedBox(height: AppSpacing.lg),
               const Divider(color: AppColors.border),

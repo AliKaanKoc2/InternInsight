@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'providers/organization_provider.dart';
-
 import 'providers/user_collection_provider.dart';
+import 'providers/admin_provider.dart';
 
 import 'firebase_options.dart';
 import 'core/routes/app_routes.dart';
@@ -51,6 +51,7 @@ class InternInsightApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => SavedExperiencesProvider()),
 
         ChangeNotifierProvider(create: (_) => FollowedOrganizationsProvider()),
+        ChangeNotifierProvider(create: (_) => AdminProvider()),
       ],
       child: MaterialApp(
         title: 'InternInsight',
