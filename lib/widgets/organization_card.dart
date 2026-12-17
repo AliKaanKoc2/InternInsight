@@ -5,6 +5,10 @@ import '../core/theme/app_colors.dart';
 import '../core/theme/app_text_styles.dart';
 import '../data/models/organization.dart';
 
+import 'package:provider/provider.dart';
+
+import '../providers/experience_provider.dart';
+
 class OrganizationCard extends StatelessWidget {
   final Organization organization;
 
@@ -12,6 +16,21 @@ class OrganizationCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final experiences = context
+        .watch<ExperienceProvider>()
+        .getExperiencesByOrganization(organization.id);
+
+    double total = 0;
+    for (final experience in experiences) {
+      total += experience.rating;
+    }
+    final ratingText = experiences.isEmpty
+        ? '–'
+        : (total / experiences.length).toStringAsFixed(1);
+    final countText = experiences.length == 1
+        ? '1 experience'
+        : '${experiences.length} experiences';
+
     return Card(
       child: ListTile(
         leading: Image.network(organization.logoUrl, width: 48, height: 48),
@@ -28,11 +47,11 @@ class OrganizationCard extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 const Icon(Icons.star, size: 16, color: AppColors.warning),
-                Text('${organization.rating}', style: AppTextStyles.label),
+                Text(ratingText, style: AppTextStyles.label),
               ],
             ),
             Text(
-              '${organization.experienceCount} experiences',
+              countText,
               style: AppTextStyles.caption,
             ),
           ],
