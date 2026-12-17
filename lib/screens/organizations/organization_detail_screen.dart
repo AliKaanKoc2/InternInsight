@@ -5,8 +5,11 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../data/followed_organizations.dart';
-import '../../data/mock_data.dart';
-import '../../data/mock_organizations.dart';
+
+import 'package:provider/provider.dart';
+
+import '../../providers/experience_provider.dart';
+import '../../widgets/state_views.dart';
 import '../../data/models/experience.dart';
 import '../../data/models/organization.dart';
 import '../../widgets/experience_card.dart';
@@ -38,19 +41,16 @@ class _OrganizationDetailScreenState extends State<OrganizationDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final experienceProvider = context.watch<ExperienceProvider>();
     final arguments = ModalRoute.of(context)?.settings.arguments;
-    final organization = arguments is Organization
-        ? arguments
-        : mockOrganizations.first;
-
-    final List<Experience> experiences = [];
-    for (final experience in mockExperiences) {
-      if (experience.organizationId == organization.id) {
-        experiences.add(experience);
-      }
+    if (arguments is! Organization) {
+      return const Scaffold(body: EmptyView(message: 'Organization not found'));
     }
-
+    final organization = arguments;
+    final List<Experience> experiences = experienceProvider
+        .getExperiencesByOrganization(organization.id);
     final Map<String, int> departments = {};
+
     for (final experience in experiences) {
       departments[experience.department] =
           (departments[experience.department] ?? 0) + 1;
@@ -63,7 +63,6 @@ class _OrganizationDetailScreenState extends State<OrganizationDetailScreen> {
         shown.add(experience);
       }
     }
-
     return Scaffold(
       appBar: AppBar(title: Text(organization.name)),
       body: ListView(
@@ -126,7 +125,14 @@ class _OrganizationDetailScreenState extends State<OrganizationDetailScreen> {
           Card(
             child: Padding(
               padding: const EdgeInsets.all(AppSpacing.md),
-              child: experiences.isEmpty
+              child: experienceProvider.isLoading
+                  ? const LoadingView()
+                  : experienceProvider.errorMessage != null
+                  ? Text(
+                      experienceProvider.errorMessage!,
+                      style: AppTextStyles.caption,
+                    )
+                  : experiences.isEmpty
                   ? const Text(
                       'No reviews yet for this organization.',
                       style: AppTextStyles.caption,
@@ -184,7 +190,11 @@ class _OrganizationDetailScreenState extends State<OrganizationDetailScreen> {
 
     final first = experiences.first;
     final difficulty = _difficultyOf(first.interviewDifficulty);
-
+    double total = 0;
+    for (final experience in experiences) {
+      total += experience.rating;
+    }
+    final averageRating = total / experiences.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -192,7 +202,10 @@ class _OrganizationDetailScreenState extends State<OrganizationDetailScreen> {
           children: [
             const Expanded(child: Text('Overview', style: AppTextStyles.label)),
             const Icon(Icons.star, size: 16, color: AppColors.warning),
-            Text(' ${organization.rating}', style: AppTextStyles.label),
+            Text(
+              ' ${averageRating.toStringAsFixed(1)}',
+              style: AppTextStyles.label,
+            ),
             Text(
               '  avg. of ${experiences.length} reviews',
               style: AppTextStyles.caption,

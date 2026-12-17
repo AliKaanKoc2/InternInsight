@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
 import 'package:intern_insight/core/theme/app_colors.dart';
 import 'package:intern_insight/core/theme/app_spacing.dart';
-import 'package:intern_insight/data/mock_organizations.dart';
 import 'package:intern_insight/data/models/organization.dart';
+import 'package:intern_insight/providers/organization_provider.dart';
 import 'package:intern_insight/widgets/organization_card.dart';
+import 'package:intern_insight/widgets/state_views.dart';
 
 class OrganizationListScreen extends StatefulWidget {
   const OrganizationListScreen({super.key});
@@ -15,16 +18,28 @@ class OrganizationListScreen extends StatefulWidget {
 class _OrganizationListScreenState extends State<OrganizationListScreen> {
   int _selectedTab = 0;
   final Set<String> _selectedIndustries = {};
-  final List<String> _industries = ['Software', 'Artificial Intelligence', 'Mobile Development', 'Finance', 'Gaming', 'Health', 'Defense', 'Automotive', 'Consulting', 'Education'];
+  final List<String> _industries = [
+    'Software',
+    'Artificial Intelligence',
+    'Mobile Development',
+    'Finance',
+    'Gaming',
+    'Health',
+    'Defense',
+    'Automotive',
+    'Consulting',
+    'Education',
+  ];
   final List<String> _tabTypes = ['All', 'Company', 'University', 'Research'];
 
-  List<Organization> get _filteredOrganizations {
+  List<Organization> _filterOrganizations(List<Organization> all) {
     final type = _tabTypes[_selectedTab];
     final List<Organization> result = [];
 
-    for (final org in mockOrganizations) {
+    for (final org in all) {
       final typeMatches = (type == 'All' || org.type == type);
-      final industryMatches = (_selectedIndustries.isEmpty || _selectedIndustries.contains(org.industry));
+      final industryMatches = (_selectedIndustries.isEmpty ||
+          _selectedIndustries.contains(org.industry));
 
       if (typeMatches && industryMatches) {
         result.add(org);
@@ -36,6 +51,9 @@ class _OrganizationListScreenState extends State<OrganizationListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final provider = context.watch<OrganizationProvider>();
+    final filtered = _filterOrganizations(provider.organizations);
+
     return DefaultTabController(
       length: 4,
       child: Scaffold(
@@ -108,29 +126,41 @@ class _OrganizationListScreenState extends State<OrganizationListScreen> {
               ),
             ),
             Expanded(
-              child: _filteredOrganizations.isEmpty
-                  ? const Center(
-                child: Text(
-                  'No organizations found',
-                  style: TextStyle(color: AppColors.textSecondary),
-                ),
-              )
-                  : ListView.builder(
-                padding: AppSpacing.screen,
-                itemCount: _filteredOrganizations.length,
-                itemBuilder: (context, index) {
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                    child: OrganizationCard(
-                      organization: _filteredOrganizations[index],
-                    ),
-                  );
-                },
-              ),
+              child: _buildList(provider, filtered),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  // Loading → error → empty → list
+  Widget _buildList(
+      OrganizationProvider provider,
+      List<Organization> filtered,
+      ) {
+    if (provider.isLoading) return const LoadingView();
+
+    if (provider.errorMessage != null) {
+      return ErrorView(
+        message: provider.errorMessage!,
+        onRetry: provider.loadOrganizations,
+      );
+    }
+
+    if (filtered.isEmpty) {
+      return const EmptyView(message: 'No organizations found');
+    }
+
+    return ListView.builder(
+      padding: AppSpacing.screen,
+      itemCount: filtered.length,
+      itemBuilder: (context, index) {
+        return Padding(
+          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+          child: OrganizationCard(organization: filtered[index]),
+        );
+      },
     );
   }
 }
