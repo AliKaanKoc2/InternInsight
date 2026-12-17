@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_spacing.dart';
 import 'auth_validators.dart';
+import 'package:provider/provider.dart';
+import '../../providers/auth_provider.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -20,6 +22,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
   ];
 
   final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+  String? _major;
+  int? _graduationYear;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
   final _graduationYears = List.generate(
     7,
         (index) => DateTime.now().year + index,
@@ -28,33 +44,26 @@ class _RegisterScreenState extends State<RegisterScreen> {
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          scrollable: true,
-          title: const Text('Confirm registration'),
-          content: const Text('Confirm to return to Login.'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Confirm'),
-            ),
-          ],
-        );
-      },
+    final auth = context.read<AuthProvider>();
+    await auth.register(
+      email: _emailController.text,
+      password: _passwordController.text,
+      fullName: _nameController.text,
+      major: _major!,
+      graduationYear: _graduationYear!,
     );
-    if (mounted && confirmed == true) {
+
+    // On success, close this screen; AuthWrapper underneath now shows home.
+    if (mounted && auth.authError == null) {
       Navigator.pop(context);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+    final isLoading = auth.action == AuthAction.register;
+
     return Scaffold(
       appBar: AppBar(title: const Text('Create account')),
       body: SafeArea(
@@ -64,6 +73,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             padding: AppSpacing.screen,
             children: [
               TextFormField(
+                controller: _nameController,
                 decoration: const InputDecoration(
                   labelText: 'Full name',
                   hintText: 'Name Surname',
@@ -77,6 +87,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
               const SizedBox(height: AppSpacing.md),
               TextFormField(
+                controller: _emailController,
                 keyboardType: TextInputType.emailAddress,
                 decoration: const InputDecoration(
                   labelText: 'Email',
@@ -86,6 +97,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
               const SizedBox(height: AppSpacing.md),
               TextFormField(
+                controller: _passwordController,
                 obscureText: true,
                 decoration: const InputDecoration(labelText: 'Password'),
                 validator: validateSignupPassword,
@@ -102,7 +114,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       child: Text(major, overflow: TextOverflow.ellipsis),
                     ),
                 ],
-                onChanged: (_) {},
+                onChanged: (value) => _major = value,
                 validator: (value) =>
                 value == null ? 'Select your major.' : null,
               ),
@@ -114,14 +126,28 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   for (final year in _graduationYears)
                     DropdownMenuItem(value: year, child: Text('$year')),
                 ],
-                onChanged: (_) {},
+                onChanged: (value) => _graduationYear = value,
                 validator: (value) =>
                 value == null ? 'Select your graduation year.' : null,
               ),
               const SizedBox(height: AppSpacing.lg),
+              if (auth.authError != null) ...[
+                Text(
+                  auth.authError!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: AppSpacing.sm),
+              ],
               ElevatedButton(
-                onPressed: _submit,
-                child: const Text('Create account'),
+                onPressed: isLoading ? null : _submit,
+                child: isLoading
+                    ? const SizedBox(
+                  height: 20,
+                  width: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+                    : const Text('Create account'),
               ),
               TextButton(
                 onPressed: () => Navigator.pop(context),

@@ -1,6 +1,7 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import 'providers/organization_provider.dart';
 
 import 'providers/user_collection_provider.dart';
@@ -24,6 +25,9 @@ import 'screens/admin/admin_screen.dart';
 import 'screens/admin/review_screen.dart';
 import 'screens/main_shell.dart';
 import 'providers/experience_provider.dart';
+import 'providers/auth_provider.dart';
+import 'services/firebase_auth_service.dart';
+import 'screens/auth/auth_wrapper.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -38,7 +42,9 @@ class InternInsightApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        // TODO: Selin -> AuthProvider
+        ChangeNotifierProvider(
+          create: (_) => AuthProvider(FirebaseAuthService()),
+        ),
         ChangeNotifierProvider(create: (_) => OrganizationProvider()),
         ChangeNotifierProvider(create: (_) => ExperienceProvider()),
 
@@ -49,7 +55,7 @@ class InternInsightApp extends StatelessWidget {
       child: MaterialApp(
         title: 'InternInsight',
         debugShowCheckedModeBanner: false,
-        initialRoute: AppRoutes.login,
+        home: const AuthWrapper(),
         theme: AppTheme.light,
         routes: {
           AppRoutes.login: (context) => const LoginScreen(),

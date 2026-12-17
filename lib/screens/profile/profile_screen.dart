@@ -13,6 +13,7 @@ import 'package:provider/provider.dart';
 import '../../providers/experience_provider.dart';
 import '../../data/models/experience.dart';
 import '../../widgets/state_views.dart';
+import '../../providers/auth_provider.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -505,11 +506,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   if (!context.mounted) return;
 
                   if (confirmed == true) {
-                    Navigator.pushNamedAndRemoveUntil(
-                      context,
-                      AppRoutes.login,
-                      (route) => false,
-                    );
+                    await context.read<AuthProvider>().signOut();
+                    if (!context.mounted) return;
+                    // Go back to the first screen (AuthWrapper), which now shows Login.
+                    Navigator.popUntil(context, (route) => route.isFirst);
                   }
                 },
               ),
