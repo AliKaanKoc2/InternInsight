@@ -4,11 +4,11 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../data/models/student_profile.dart';
 import 'auth_service.dart';
 
-/// Firebase implementation of Selin's AuthService interface.
 class FirebaseAuthService implements AuthService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
-  final CollectionReference<Map<String, dynamic>> _users =
-  FirebaseFirestore.instance.collection('users');
+  final CollectionReference<Map<String, dynamic>> _users = FirebaseFirestore
+      .instance
+      .collection('users');
 
   // Emits the logged-in user's id, or null after logout.
   @override
