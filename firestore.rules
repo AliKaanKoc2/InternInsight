@@ -8,6 +8,8 @@ rules_version = '2';
 //   users/{uid}/followedOrganizations/{orgId}     -> { followedAt } (Efe)
 //   experiences/{experienceId}                    -> Experience     (Efe)
 //   organizations/{organizationId}                -> Organization   (Ali, seeded)
+//   admins/{uid}                                  -> admin membership (Efe)
+//   verificationRequests/{requestId}              -> VerificationRequest (Ali)
 //
 // Everything not matched below is denied by default.
 service cloud.firestore {
@@ -101,6 +103,25 @@ service cloud.firestore {
     match /organizations/{organizationId} {
       allow read: if signedIn();
       allow write: if false;
+    }
+
+    // ---------------------------------------------------------------------
+    // Verification requests: students create and read their own;
+    // admins read all and can only change status and rejectReason.
+    // ---------------------------------------------------------------------
+    match /verificationRequests/{requestId} {
+      allow read: if signedIn()
+        && (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'Pending'
+        && request.resource.data.submittedAt == request.time;
+
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['status', 'rejectReason'])
+        && request.resource.data.status in ['Approved', 'Rejected'];
     }
   }
 }
