@@ -13,6 +13,7 @@ class VerificationProvider extends ChangeNotifier {
   StreamSubscription<List<VerificationRequest>>? _allSubscription;
 
   String? _userId;
+  String? get userId => _userId;
 
   // Student side
   List<VerificationRequest> _myRequests = [];
@@ -48,6 +49,7 @@ class VerificationProvider extends ChangeNotifier {
       _userId = userId;
       _myRequests = [];
       _allRequests = [];
+      _isAdminLoading = false;
       _errorMessage = null;
       _adminErrorMessage = null;
 
@@ -68,18 +70,20 @@ class VerificationProvider extends ChangeNotifier {
     _errorMessage = null;
     notifyListeners();
 
-    _mySubscription = _service.watchMyRequests(userId).listen(
+    _mySubscription = _service
+        .watchMyRequests(userId)
+        .listen(
           (requests) {
-        _myRequests = requests;
-        _isLoading = false;
-        notifyListeners();
-      },
-      onError: (Object error) {
-        _isLoading = false;
-        _errorMessage = 'Unable to load your verification requests.';
-        notifyListeners();
-      },
-    );
+            _myRequests = requests;
+            _isLoading = false;
+            notifyListeners();
+          },
+          onError: (Object error) {
+            _isLoading = false;
+            _errorMessage = 'Unable to load your verification requests.';
+            notifyListeners();
+          },
+        );
   }
 
   // Call from the Admin screen (initState). Only admins are allowed by the rules.
@@ -91,7 +95,7 @@ class VerificationProvider extends ChangeNotifier {
     notifyListeners();
 
     _allSubscription = _service.watchAllRequests().listen(
-          (requests) {
+      (requests) {
         _allRequests = requests;
         _isAdminLoading = false;
         notifyListeners();
