@@ -392,6 +392,120 @@ void main() {
     expect(find.text('Developer'), findsOneWidget);
   });
 
+  testWidgets('draft follows the current query and applies the counted rows', (
+    tester,
+  ) async {
+    final exact = Experience.fromMap('z-exact', {
+      'company': 'Lab',
+      'organizationId': 'lab-doc',
+      'technologies': ['Dart'],
+      'rating': 5,
+    });
+    final prefix = Experience.fromMap('a-prefix', {
+      'position': 'Lab assistant',
+      'organizationId': 'lab-doc',
+      'technologies': ['Dart'],
+      'rating': 3,
+    });
+    organizations.publish([institute]);
+    provider.publish([linked, exact, north]);
+    await tester.binding.setSurfaceSize(const Size(800, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await openSearch(tester);
+    final query = tester
+        .widget<EditableText>(find.byType(EditableText))
+        .controller;
+    await tester.enterText(find.byType(EditableText), 'north');
+    await tester.tap(find.text('Filters'));
+    await tester.pumpAndSettle();
+    await tester.tap(inSheet('Research'));
+    await tester.pumpAndSettle();
+    await tester.tap(inSheet('Dart'));
+    await tester.pumpAndSettle();
+    expect(inSheet('Show 0 results'), findsOneWidget);
+
+    query.text = ' LaB ';
+    await tester.pumpAndSettle();
+    expect(inSheet('Show 1 result'), findsOneWidget);
+    provider.publish([linked, prefix, exact, north]);
+    await tester.pumpAndSettle();
+    await tester.tap(inSheet('Show 2 results'));
+    await tester.pumpAndSettle();
+
+    void expectRows(List<Experience> rows, {int filterCount = 2}) {
+      expect(find.text('Filters $filterCount'), findsOneWidget);
+      expect(find.text('${rows.length} results'), findsOneWidget);
+      expect(
+        tester
+            .widgetList<ExperienceCard>(find.byType(ExperienceCard))
+            .map((card) => card.experience),
+        rows,
+      );
+    }
+
+    expectRows([exact, prefix]);
+    await tester.tap(find.text('Most relevant'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Latest').last);
+    await tester.pumpAndSettle();
+    expectRows([prefix, exact]);
+    await tester.tap(find.text('Latest'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Top rated').last);
+    await tester.pumpAndSettle();
+    expectRows([exact, prefix]);
+
+    final missing = Experience.fromMap('missing-org', {
+      'company': 'Other Labs',
+      'organizationId': 'unknown',
+      'technologies': ['Dart'],
+      'rating': 4,
+    });
+    provider.publish([missing, prefix, exact, north]);
+    await tester.pumpAndSettle();
+    expectRows([exact, prefix]);
+    await tester.tap(find.byTooltip('Delete').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Research'), findsNothing);
+    expectRows([exact, missing, prefix], filterCount: 1);
+  });
+
+  testWidgets('cancel discards edits and Reset takes effect only on Apply', (
+    tester,
+  ) async {
+    provider.publish([linked, unlinked]);
+    await openFilters(tester);
+    await tester.tap(inSheet('Dart'));
+    await tester.pumpAndSettle();
+    await tester.tap(inSheet('Show 1 result'));
+    await tester.pumpAndSettle();
+
+    for (final action in ['SQL', 'Reset']) {
+      await tester.tap(find.text('Filters 1'));
+      await tester.pumpAndSettle();
+      await tester.tap(inSheet(action));
+      await tester.pumpAndSettle();
+      expect(inSheet('Show 2 results'), findsOneWidget);
+      await tester.tap(find.byTooltip('Close filters'));
+      await tester.pumpAndSettle();
+      expect(find.text('Filters 1'), findsOneWidget);
+      expect(find.text('1 result'), findsOneWidget);
+      expect(find.byKey(const ValueKey('linked')), findsOneWidget);
+      expect(find.byKey(const ValueKey('unlinked')), findsNothing);
+    }
+
+    await tester.tap(find.text('Filters 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(inSheet('Reset'));
+    await tester.pumpAndSettle();
+    await tester.tap(inSheet('Show 2 results'));
+    await tester.pumpAndSettle();
+    expect(find.text('Filters'), findsOneWidget);
+    expect(find.byTooltip('Delete'), findsNothing);
+    expect(find.text('2 results'), findsOneWidget);
+    expect(find.byType(ExperienceCard), findsNWidgets(2));
+  });
+
   testWidgets(
     'sheet counts live matches and a zero-match filter can be removed',
     (tester) async {
