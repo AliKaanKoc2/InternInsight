@@ -28,6 +28,7 @@ import 'providers/experience_provider.dart';
 import 'providers/auth_provider.dart';
 import 'services/firebase_auth_service.dart';
 import 'screens/auth/auth_wrapper.dart';
+import 'providers/verification_provider.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -47,10 +48,9 @@ class InternInsightApp extends StatelessWidget {
         ),
         ChangeNotifierProvider(create: (_) => OrganizationProvider()),
         ChangeNotifierProvider(create: (_) => ExperienceProvider()),
-
         ChangeNotifierProvider(create: (_) => SavedExperiencesProvider()),
-
         ChangeNotifierProvider(create: (_) => FollowedOrganizationsProvider()),
+        ChangeNotifierProvider(create: (_) => VerificationProvider()),
       ],
       child: MaterialApp(
         title: 'InternInsight',
