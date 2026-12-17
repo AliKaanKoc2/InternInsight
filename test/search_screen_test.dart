@@ -1,13 +1,29 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intern_insight/core/routes/app_routes.dart';
 import 'package:intern_insight/data/models/experience.dart';
 import 'package:intern_insight/data/models/organization.dart';
+import 'package:intern_insight/providers/auth_provider.dart';
 import 'package:intern_insight/providers/experience_provider.dart';
 import 'package:intern_insight/providers/organization_provider.dart';
+import 'package:intern_insight/providers/search_provider.dart';
 import 'package:intern_insight/screens/search/search_filters.dart';
 import 'package:intern_insight/screens/search/search_screen.dart';
 import 'package:intern_insight/widgets/experience_card.dart';
 import 'package:intern_insight/widgets/state_views.dart';
+
+class _FakeAuthProvider extends ChangeNotifier implements AuthProvider {
+  @override
+  String? uid = 'first';
+
+  void publish(String? value) {
+    uid = value;
+    notifyListeners();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class _FakeExperienceProvider extends ChangeNotifier
     implements ExperienceProvider {
@@ -90,12 +106,15 @@ void main() {
 
   late _FakeExperienceProvider provider;
   late _FakeOrganizationProvider organizations;
+  late _FakeAuthProvider auth;
+  late SearchProvider search;
 
   Future<void> openSearch(WidgetTester tester) async {
     await tester.pumpWidget(
       SearchScreen.testApp(
         provider: provider,
         organizationProvider: organizations,
+        searchProvider: search,
         detailBuilder: (context) {
           expect(ModalRoute.of(context)!.settings.arguments, same(south));
           return const Text('Experience detail');
@@ -105,6 +124,10 @@ void main() {
   }
 
   setUp(() {
+    auth = _FakeAuthProvider();
+    search = SearchProvider(auth);
+    addTearDown(auth.dispose);
+    addTearDown(search.dispose);
     provider = _FakeExperienceProvider();
     organizations = _FakeOrganizationProvider();
     addTearDown(provider.dispose);
@@ -137,6 +160,129 @@ void main() {
     'organizationId': 'missing',
     'location': 'Bergen, Norway',
     'technologies': [' SQL ', '  '],
+  });
+
+  test('applied filters are isolated from submitted and returned lists', () {
+    final draft = SearchFilterValues(technologies: ['Dart']);
+    search.applyFilters(draft);
+    draft.technologies.add('SQL');
+    search.filters.technologies.clear();
+    expect(search.filters.technologies, ['Dart']);
+  });
+
+  testWidgets('both routes share chips and sorting but keep separate queries', (
+    tester,
+  ) async {
+    provider.publish([north, south, other]);
+    await openFilters(tester);
+    await tester.tap(inSheet('Hybrid'));
+    await tester.pumpAndSettle();
+    await tester.tap(inSheet('Show 2 results'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Most relevant'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Top rated').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(EditableText), 'north');
+    await tester.pumpAndSettle();
+    expect(find.text('1 result'), findsOneWidget);
+
+    final navigator = Navigator.of(tester.element(find.byType(SearchScreen)));
+    navigator.pushNamed(AppRoutes.search);
+    await tester.pumpAndSettle();
+    expect(find.text('north'), findsNothing);
+    expect(find.text('Filters 1'), findsOneWidget);
+    expect(find.text('2 results'), findsOneWidget);
+    expect(
+      tester
+          .widget<ExperienceCard>(find.byType(ExperienceCard).first)
+          .experience,
+      same(south),
+    );
+    await tester.tap(find.text('Top rated'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Latest').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Delete'));
+    await tester.pumpAndSettle();
+    expect(find.text('3 results'), findsOneWidget);
+
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('north'), findsOneWidget);
+    expect(find.text('1 result'), findsOneWidget);
+    expect(find.text('Latest'), findsOneWidget);
+    expect(find.text('Filters'), findsOneWidget);
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pumpAndSettle();
+    expect(find.text('3 results'), findsOneWidget);
+  });
+
+  testWidgets('only a confirmed reset reaches the other route', (tester) async {
+    provider.publish([linked, unlinked]);
+    await openFilters(tester);
+    await tester.tap(inSheet('Dart'));
+    await tester.pumpAndSettle();
+    await tester.tap(inSheet('Show 1 result'));
+    await tester.pumpAndSettle();
+    final navigator = Navigator.of(tester.element(find.byType(SearchScreen)));
+    navigator.pushNamed(AppRoutes.search);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Filters 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(inSheet('SQL'));
+    await tester.pumpAndSettle();
+    expect(inSheet('Show 2 results'), findsOneWidget);
+    expect(search.filters.technologies, ['Dart']);
+    await tester.tap(find.byTooltip('Close filters'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 result', skipOffstage: false), findsNWidgets(2));
+
+    await tester.tap(find.text('Filters 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(inSheet('Reset'));
+    await tester.pumpAndSettle();
+    expect(search.filters.technologies, ['Dart']);
+    await tester.tap(inSheet('Show 2 results'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 results', skipOffstage: false), findsNWidgets(2));
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('Filters'), findsOneWidget);
+  });
+
+  testWidgets('only a UID change clears applied settings and open drafts', (
+    tester,
+  ) async {
+    provider.publish([linked, unlinked]);
+    search.applyFilters(SearchFilterValues(technologies: ['Dart']));
+    search.setSort(SearchSort.latest);
+    await openSearch(tester);
+    await tester.tap(find.text('Filters 1'));
+    await tester.pumpAndSettle();
+    auth.publish('first');
+    await tester.pumpAndSettle();
+    expect(inSheet('Show 1 result'), findsOneWidget);
+    expect(search.sort, SearchSort.latest);
+
+    auth.publish('second');
+    await tester.pumpAndSettle();
+    expect(inSheet('Show 2 results'), findsOneWidget);
+    expect(search.filters.technologies, isEmpty);
+    await tester.tap(inSheet('Show 2 results'));
+    await tester.pumpAndSettle();
+    expect(find.text('Most relevant'), findsOneWidget);
+    expect(find.text('Filters'), findsOneWidget);
+
+    search.applyFilters(SearchFilterValues(technologies: ['SQL']));
+    search.setSort(SearchSort.topRated);
+    await tester.pumpAndSettle();
+    expect(find.text('1 result'), findsOneWidget);
+    auth.publish(null);
+    await tester.pumpAndSettle();
+    expect(find.text('2 results'), findsOneWidget);
+    expect(find.text('Most relevant'), findsOneWidget);
+    expect(find.text('Filters'), findsOneWidget);
   });
 
   test('experience-only criteria work without an organization', () {

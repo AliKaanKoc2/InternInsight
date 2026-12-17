@@ -6,6 +6,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../data/models/experience.dart';
 import '../../providers/experience_provider.dart';
 import '../../providers/organization_provider.dart';
+import '../../providers/search_provider.dart';
 import '../../widgets/experience_card.dart';
 import '../../widgets/state_views.dart';
 import 'search_filters.dart';
@@ -13,23 +14,28 @@ import 'search_filters.dart';
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
 
-  /// Hosts Search and its modal routes under both providers without starting Firebase.
+  /// Hosts Search and its routes under the same providers without starting Firebase.
   @visibleForTesting
   static Widget testApp({
     required ExperienceProvider provider,
     required OrganizationProvider organizationProvider,
+    required SearchProvider searchProvider,
     required WidgetBuilder detailBuilder,
   }) {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider<ExperienceProvider>.value(value: provider),
+        ChangeNotifierProvider<SearchProvider>.value(value: searchProvider),
         ChangeNotifierProvider<OrganizationProvider>.value(
           value: organizationProvider,
         ),
       ],
       child: MaterialApp(
         home: const SearchScreen(),
-        routes: {AppRoutes.experienceDetail: detailBuilder},
+        routes: {
+          AppRoutes.search: (_) => const SearchScreen(),
+          AppRoutes.experienceDetail: detailBuilder,
+        },
       ),
     );
   }
@@ -40,8 +46,6 @@ class SearchScreen extends StatefulWidget {
 
 class _SearchScreenState extends State<SearchScreen> {
   final _queryController = TextEditingController();
-  SearchSort _sort = SearchSort.mostRelevant;
-  SearchFilterValues _filters = SearchFilterValues();
 
   @override
   void initState() {
@@ -71,23 +75,29 @@ class _SearchScreenState extends State<SearchScreen> {
             heightFactor: 0.92,
             child: ValueListenableBuilder<TextEditingValue>(
               valueListenable: _queryController,
-              builder: (context, query, child) =>
-                  SearchFilters(initialValues: _filters, query: query.text),
+              builder: (context, query, child) {
+                final applied = context.watch<SearchProvider>();
+                return SearchFilters(
+                  key: ValueKey(applied.session),
+                  initialValues: applied.filters,
+                  query: query.text,
+                );
+              },
             ),
           ),
         );
       },
     );
     if (mounted && filters != null) {
-      setState(() {
-        _filters = filters;
-      });
+      context.read<SearchProvider>().applyFilters(filters);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<ExperienceProvider>();
+    final applied = context.watch<SearchProvider>();
+    final filters = applied.filters;
     final search = ExperienceSearch(
       experiences: provider.experiences,
       organizations: context.watch<OrganizationProvider>().organizations,
@@ -96,9 +106,12 @@ class _SearchScreenState extends State<SearchScreen> {
     final error = provider.errorMessage;
     final ready = !provider.isLoading && error == null;
     final results = ready
-        ? search.results(_filters, _sort)
+        ? search.results(filters, applied.sort)
         : const <Experience>[];
-    final chips = buildSearchFilterChips(_filters, setState);
+    final chips = buildSearchFilterChips(filters, (remove) {
+      remove();
+      applied.applyFilters(filters);
+    });
     return Scaffold(
       appBar: AppBar(title: const Text('Search')),
       body: SafeArea(
@@ -157,7 +170,8 @@ class _SearchScreenState extends State<SearchScreen> {
                       const SizedBox(width: AppSpacing.xs),
                       Expanded(
                         child: DropdownButton<SearchSort>(
-                          value: _sort,
+                          key: ValueKey(applied.session),
+                          value: applied.sort,
                           isExpanded: true,
                           items: [
                             for (final option in SearchSort.values)
@@ -171,9 +185,7 @@ class _SearchScreenState extends State<SearchScreen> {
                           ],
                           onChanged: (option) {
                             if (option != null) {
-                              setState(() {
-                                _sort = option;
-                              });
+                              applied.setSort(option);
                             }
                           },
                         ),

@@ -25,6 +25,7 @@ import 'screens/admin/admin_screen.dart';
 import 'screens/admin/review_screen.dart';
 import 'screens/main_shell.dart';
 import 'providers/experience_provider.dart';
+import 'providers/search_provider.dart';
 import 'providers/auth_provider.dart';
 import 'services/firebase_auth_service.dart';
 import 'screens/auth/auth_wrapper.dart';
@@ -45,6 +46,9 @@ class InternInsightApp extends StatelessWidget {
       providers: [
         ChangeNotifierProvider(
           create: (_) => AuthProvider(FirebaseAuthService()),
+        ),
+        ChangeNotifierProvider(
+          create: (context) => SearchProvider(context.read<AuthProvider>()),
         ),
         ChangeNotifierProvider(create: (_) => OrganizationProvider()),
         ChangeNotifierProvider(create: (_) => ExperienceProvider()),
