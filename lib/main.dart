@@ -1,6 +1,7 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'providers/organization_provider.dart';
 
 import 'firebase_options.dart';
 import 'core/routes/app_routes.dart';
@@ -36,8 +37,7 @@ class InternInsightApp extends StatelessWidget {
     return MultiProvider(
       providers: [
         // TODO: Selin -> AuthProvider
-        // TODO: Ali -> OrganizationProvider, VerificationProvider
-
+        ChangeNotifierProvider(create: (_) => OrganizationProvider()),
         ChangeNotifierProvider(create: (_) => ExperienceProvider()),
       ],
       child: MaterialApp(
