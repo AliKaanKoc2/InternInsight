@@ -46,10 +46,12 @@ class SearchFilters extends StatefulWidget {
     super.key,
     required this.initialValues,
     required this.query,
+    required this.onApply,
   });
 
   final SearchFilterValues initialValues;
   final String query;
+  final ValueChanged<SearchFilterValues> onApply;
 
   @override
   State<SearchFilters> createState() => _SearchFiltersState();
@@ -347,7 +349,7 @@ class _SearchFiltersState extends State<SearchFilters> {
           child: ElevatedButton(
             onPressed: count == null
                 ? null
-                : () => Navigator.pop(context, SearchFilterValues.copy(_draft)),
+                : () => widget.onApply(SearchFilterValues.copy(_draft)),
             child: Text(switch (count) {
               null => 'Show results',
               1 => 'Show 1 result',

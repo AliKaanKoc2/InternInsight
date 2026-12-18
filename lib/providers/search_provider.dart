@@ -1,14 +1,20 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../screens/search/search_logic.dart';
+import '../services/search_preferences.dart';
 import 'auth_provider.dart';
 
 class SearchProvider extends ChangeNotifier {
-  SearchProvider(this._auth) : _uid = _auth.uid {
+  SearchProvider(this._auth, {SearchPreferences? preferences})
+    : _preferences = preferences ?? SearchPreferences(),
+      _uid = _auth.uid {
     _auth.addListener(_onAuthChanged);
   }
 
   final AuthProvider _auth;
+  final SearchPreferences _preferences;
   String? _uid;
   int _session = 0;
   SearchFilterValues _filters = SearchFilterValues();
@@ -21,12 +27,20 @@ class SearchProvider extends ChangeNotifier {
 
   void applyFilters(SearchFilterValues filters) {
     _filters = SearchFilterValues.copy(filters);
-    notifyListeners();
+    _commit();
   }
 
   void setSort(SearchSort sort) {
     if (_sort == sort) return;
     _sort = sort;
+    _commit();
+  }
+
+  void _commit() {
+    final uid = _uid;
+    if (uid != null && uid.isNotEmpty) {
+      unawaited(_preferences.save(uid: uid, filters: _filters, sort: _sort));
+    }
     notifyListeners();
   }
 

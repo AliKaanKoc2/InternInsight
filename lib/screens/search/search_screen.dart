@@ -62,7 +62,7 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Future<void> _openFilters() async {
-    final filters = await showModalBottomSheet<SearchFilterValues>(
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -77,10 +77,17 @@ class _SearchScreenState extends State<SearchScreen> {
               valueListenable: _queryController,
               builder: (context, query, child) {
                 final applied = context.watch<SearchProvider>();
+                final session = applied.session;
                 return SearchFilters(
-                  key: ValueKey(applied.session),
+                  key: ValueKey(session),
                   initialValues: applied.filters,
                   query: query.text,
+                  onApply: (filters) {
+                    Navigator.pop(sheetContext);
+                    if (applied.session == session) {
+                      applied.applyFilters(filters);
+                    }
+                  },
                 );
               },
             ),
@@ -88,15 +95,13 @@ class _SearchScreenState extends State<SearchScreen> {
         );
       },
     );
-    if (mounted && filters != null) {
-      context.read<SearchProvider>().applyFilters(filters);
-    }
   }
 
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<ExperienceProvider>();
     final applied = context.watch<SearchProvider>();
+    final session = applied.session;
     final filters = applied.filters;
     final search = ExperienceSearch(
       experiences: provider.experiences,
@@ -109,6 +114,7 @@ class _SearchScreenState extends State<SearchScreen> {
         ? search.results(filters, applied.sort)
         : const <Experience>[];
     final chips = buildSearchFilterChips(filters, (remove) {
+      if (applied.session != session) return;
       remove();
       applied.applyFilters(filters);
     });
@@ -170,7 +176,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       const SizedBox(width: AppSpacing.xs),
                       Expanded(
                         child: DropdownButton<SearchSort>(
-                          key: ValueKey(applied.session),
+                          key: ValueKey(session),
                           value: applied.sort,
                           isExpanded: true,
                           items: [
@@ -184,7 +190,7 @@ class _SearchScreenState extends State<SearchScreen> {
                               ),
                           ],
                           onChanged: (option) {
-                            if (option != null) {
+                            if (option != null && applied.session == session) {
                               applied.setSort(option);
                             }
                           },

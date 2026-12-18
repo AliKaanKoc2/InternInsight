@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intern_insight/core/routes/app_routes.dart';
@@ -9,8 +12,26 @@ import 'package:intern_insight/providers/organization_provider.dart';
 import 'package:intern_insight/providers/search_provider.dart';
 import 'package:intern_insight/screens/search/search_filters.dart';
 import 'package:intern_insight/screens/search/search_screen.dart';
+import 'package:intern_insight/services/search_preferences.dart';
 import 'package:intern_insight/widgets/experience_card.dart';
 import 'package:intern_insight/widgets/state_views.dart';
+
+class _MemoryPreferences {
+  final values = <String, String>{};
+  int writes = 0;
+  Completer<void>? pauseNextWrite;
+
+  Future<void> writeString(String key, String value) async {
+    writes++;
+    final pause = pauseNextWrite;
+    pauseNextWrite = null;
+    if (pause != null) await pause.future;
+    values[key] = value;
+  }
+
+  Map<String, dynamic> snapshot(String uid) =>
+      jsonDecode(values['search.preferences.$uid']!) as Map<String, dynamic>;
+}
 
 class _FakeAuthProvider extends ChangeNotifier implements AuthProvider {
   @override
@@ -107,6 +128,7 @@ void main() {
   late _FakeExperienceProvider provider;
   late _FakeOrganizationProvider organizations;
   late _FakeAuthProvider auth;
+  late _MemoryPreferences preferences;
   late SearchProvider search;
 
   Future<void> openSearch(WidgetTester tester) async {
@@ -125,7 +147,11 @@ void main() {
 
   setUp(() {
     auth = _FakeAuthProvider();
-    search = SearchProvider(auth);
+    preferences = _MemoryPreferences();
+    search = SearchProvider(
+      auth,
+      preferences: SearchPreferences(writeString: preferences.writeString),
+    );
     addTearDown(auth.dispose);
     addTearDown(search.dispose);
     provider = _FakeExperienceProvider();
@@ -162,30 +188,135 @@ void main() {
     'technologies': [' SQL ', '  '],
   });
 
-  test('applied filters are isolated from submitted and returned lists', () {
-    final draft = SearchFilterValues(technologies: ['Dart']);
-    search.applyFilters(draft);
-    draft.technologies.add('SQL');
-    search.filters.technologies.clear();
-    expect(search.filters.technologies, ['Dart']);
-  });
+  test(
+    'saved snapshot contains the sort and independent applied filters',
+    () async {
+      final draft = SearchFilterValues(
+        organizationTypes: ['Research'],
+        industries: ['Science'],
+        technologies: ['Dart'],
+        country: 'Norway',
+        city: 'Oslo',
+        workType: 'Hybrid',
+        rating: (start: 3.5, end: 4.5),
+        verifiedOnly: true,
+      );
+      search.setSort(SearchSort.mostRelevant);
+      expect(preferences.writes, 0);
+      search.applyFilters(draft);
+      draft.organizationTypes.clear();
+      draft.industries.add('Energy');
+      draft.technologies.add('SQL');
+      draft.city = 'Bergen';
+      search.filters.technologies.clear();
+      expect(search.filters.technologies, ['Dart']);
+      await pumpEventQueue();
+      expect(preferences.writes, 1);
+      expect(preferences.snapshot('first'), {
+        'version': 1,
+        'sort': 'mostRelevant',
+        'filters': {
+          'organizationTypes': ['Research'],
+          'industries': ['Science'],
+          'technologies': ['Dart'],
+          'country': 'Norway',
+          'city': 'Oslo',
+          'workType': 'Hybrid',
+          'ratingMin': 3.5,
+          'ratingMax': 4.5,
+          'verifiedOnly': true,
+        },
+      });
+    },
+  );
+
+  test(
+    'rapid updates wait for earlier writes and keep their original UID',
+    () async {
+      final firstWrite = Completer<void>();
+      preferences.pauseNextWrite = firstWrite;
+      search.applyFilters(SearchFilterValues(technologies: ['Dart']));
+      search.setSort(SearchSort.latest);
+      auth.publish('second');
+      expect(search.filters.technologies, isEmpty);
+      expect(search.sort, SearchSort.mostRelevant);
+      search.applyFilters(SearchFilterValues(technologies: ['SQL']));
+      search.setSort(SearchSort.topRated);
+      auth.publish(null);
+      search.applyFilters(SearchFilterValues(technologies: ['Rust']));
+      search.setSort(SearchSort.latest);
+      auth.publish('');
+      search.setSort(SearchSort.topRated);
+
+      await pumpEventQueue();
+      expect(preferences.writes, 1);
+      expect(preferences.values, isEmpty);
+      firstWrite.complete();
+      await pumpEventQueue();
+      expect(preferences.writes, 4);
+      expect(
+        preferences.values.keys,
+        unorderedEquals([
+          'search.preferences.first',
+          'search.preferences.second',
+        ]),
+      );
+      expect(preferences.snapshot('first')['sort'], 'latest');
+      expect(preferences.snapshot('first')['filters']['technologies'], [
+        'Dart',
+      ]);
+      expect(preferences.snapshot('second')['sort'], 'topRated');
+      expect(preferences.snapshot('second')['filters']['technologies'], [
+        'SQL',
+      ]);
+    },
+  );
+
+  test(
+    'a failed write leaves search usable and the next snapshot can save',
+    () async {
+      final failingWrite = Completer<void>();
+      preferences.pauseNextWrite = failingWrite;
+      search.applyFilters(SearchFilterValues(technologies: ['Dart']));
+      await pumpEventQueue();
+      expect(preferences.writes, 1);
+      search.setSort(SearchSort.latest);
+      failingWrite.completeError(StateError('Storage unavailable'));
+      await pumpEventQueue();
+
+      expect(search.filters.technologies, ['Dart']);
+      expect(search.sort, SearchSort.latest);
+      expect(preferences.writes, 2);
+      expect(preferences.snapshot('first')['sort'], 'latest');
+      expect(preferences.snapshot('first')['filters']['technologies'], [
+        'Dart',
+      ]);
+    },
+  );
 
   testWidgets('both routes share chips and sorting but keep separate queries', (
     tester,
   ) async {
     provider.publish([north, south, other]);
     await openFilters(tester);
+    expect(preferences.writes, 0);
     await tester.tap(inSheet('Hybrid'));
     await tester.pumpAndSettle();
     await tester.tap(inSheet('Show 2 results'));
     await tester.pumpAndSettle();
+    expect(search.filters.workType, 'Hybrid');
     await tester.tap(find.text('Most relevant'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Top rated').last);
     await tester.pumpAndSettle();
+    expect(search.sort, SearchSort.topRated);
     await tester.enterText(find.byType(EditableText), 'north');
     await tester.pumpAndSettle();
     expect(find.text('1 result'), findsOneWidget);
+    expect(preferences.writes, 2);
+    expect(preferences.values.keys, ['search.preferences.first']);
+    expect(preferences.snapshot('first')['sort'], 'topRated');
+    expect(preferences.snapshot('first')['filters']['workType'], 'Hybrid');
 
     final navigator = Navigator.of(tester.element(find.byType(SearchScreen)));
     navigator.pushNamed(AppRoutes.search);
@@ -206,6 +337,9 @@ void main() {
     await tester.tap(find.byTooltip('Delete'));
     await tester.pumpAndSettle();
     expect(find.text('3 results'), findsOneWidget);
+    expect(preferences.writes, 4);
+    expect(preferences.snapshot('first')['sort'], 'latest');
+    expect(preferences.snapshot('first')['filters']['workType'], '');
 
     navigator.pop();
     await tester.pumpAndSettle();
@@ -283,6 +417,23 @@ void main() {
     expect(find.text('2 results'), findsOneWidget);
     expect(find.text('Most relevant'), findsOneWidget);
     expect(find.text('Filters'), findsOneWidget);
+  });
+
+  testWidgets('a confirmation from a stale filter sheet cannot save', (
+    tester,
+  ) async {
+    provider.publish([linked, unlinked]);
+    await openFilters(tester);
+    await tester.tap(inSheet('Dart'));
+    await tester.pumpAndSettle();
+
+    // Switch accounts before the open sheet can rebuild for the new session.
+    auth.publish('second');
+    await tester.tap(inSheet('Show 1 result'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchFilters), findsNothing);
+    expect(search.filters.technologies, isEmpty);
+    expect(preferences.writes, 0);
   });
 
   test('experience-only criteria work without an organization', () {
@@ -625,6 +776,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(inSheet('Show 1 result'));
     await tester.pumpAndSettle();
+    expect(search.filters.technologies, ['Dart']);
+    expect(preferences.writes, 1);
+    expect(preferences.values.keys, ['search.preferences.first']);
+    final afterApply = preferences.snapshot('first');
+    expect(afterApply['sort'], 'mostRelevant');
+    expect(afterApply['filters']['technologies'], ['Dart']);
 
     for (final action in ['SQL', 'Reset']) {
       await tester.tap(find.text('Filters 1'));
@@ -638,6 +795,8 @@ void main() {
       expect(find.text('1 result'), findsOneWidget);
       expect(find.byKey(const ValueKey('linked')), findsOneWidget);
       expect(find.byKey(const ValueKey('unlinked')), findsNothing);
+      expect(preferences.snapshot('first'), afterApply);
+      expect(preferences.writes, 1);
     }
 
     await tester.tap(find.text('Filters 1'));
@@ -650,6 +809,8 @@ void main() {
     expect(find.byTooltip('Delete'), findsNothing);
     expect(find.text('2 results'), findsOneWidget);
     expect(find.byType(ExperienceCard), findsNWidgets(2));
+    expect(preferences.snapshot('first')['filters']['technologies'], isEmpty);
+    expect(preferences.writes, 2);
   });
 
   testWidgets(
