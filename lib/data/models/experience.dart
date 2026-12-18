@@ -27,6 +27,13 @@ class Experience {
 
   final List<String> technologies;
 
+  // Optional details from the Add Experience form.
+  final String projectDescription;
+  final String interviewType;
+  final String salary;
+  final String currency;
+  final bool isAnonymous;
+
   const Experience({
     required this.id,
     required this.authorId,
@@ -49,6 +56,11 @@ class Experience {
     required this.interviewDescription,
     required this.technologies,
     required this.organizationId,
+    this.projectDescription = '',
+    this.interviewType = '',
+    this.salary = '',
+    this.currency = '',
+    this.isAnonymous = false,
   });
   factory Experience.fromMap(String id, Map<String, dynamic> data) {
     final createdAt = data['createdAt'];
@@ -84,7 +96,13 @@ class Experience {
       organizationId: data['organizationId'] as String? ?? '',
 
       technologies:
-          (data['technologies'] as List?)?.whereType<String>().toList() ?? [],
+      (data['technologies'] as List?)?.whereType<String>().toList() ?? [],
+
+      projectDescription: data['projectDescription'] as String? ?? '',
+      interviewType: data['interviewType'] as String? ?? '',
+      salary: data['salary'] as String? ?? '',
+      currency: data['currency'] as String? ?? '',
+      isAnonymous: data['isAnonymous'] as bool? ?? false,
     );
   }
   Map<String, dynamic> toMap() {
@@ -109,6 +127,11 @@ class Experience {
       'interviewDescription': interviewDescription,
       'organizationId': organizationId,
       'technologies': technologies,
+      'projectDescription': projectDescription,
+      'interviewType': interviewType,
+      'salary': salary,
+      'currency': currency,
+      'isAnonymous': isAnonymous,
     };
   }
 }
