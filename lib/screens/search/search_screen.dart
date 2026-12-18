@@ -1,68 +1,69 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/routes/app_routes.dart';
 import '../../core/theme/app_spacing.dart';
-import '../../data/mock_data.dart';
 import '../../data/models/experience.dart';
+import '../../providers/experience_provider.dart';
+import '../../providers/organization_provider.dart';
+import '../../providers/search_provider.dart';
 import '../../widgets/experience_card.dart';
+import '../../widgets/state_views.dart';
 import 'search_filters.dart';
 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
+
+  /// Hosts Search and its routes under the same providers without starting Firebase.
+  @visibleForTesting
+  static Widget testApp({
+    required ExperienceProvider provider,
+    required OrganizationProvider organizationProvider,
+    required SearchProvider searchProvider,
+    required WidgetBuilder detailBuilder,
+    Widget home = const SearchScreen(),
+  }) {
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider<ExperienceProvider>.value(value: provider),
+        ChangeNotifierProvider<SearchProvider>.value(value: searchProvider),
+        ChangeNotifierProvider<OrganizationProvider>.value(
+          value: organizationProvider,
+        ),
+      ],
+      child: MaterialApp(
+        home: home,
+        routes: {
+          AppRoutes.search: (_) => const SearchScreen(),
+          AppRoutes.experienceDetail: detailBuilder,
+        },
+      ),
+    );
+  }
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
 }
 
 class _SearchScreenState extends State<SearchScreen> {
-  String _query = '';
-  String _sort = 'Most relevant';
-  SearchFilterValues _filters = SearchFilterValues();
+  final _queryController = TextEditingController();
 
-  List<Experience> _matchingExperiences(
-    String query,
-    SearchFilterValues filters,
-  ) {
-    return mockExperiences.where((experience) {
-      final matchesQuery =
-          experience.company.toLowerCase().contains(query) ||
-          experience.position.toLowerCase().contains(query);
-      return matchesQuery && filters.matches(experience);
-    }).toList();
+  @override
+  void initState() {
+    super.initState();
+    _queryController.addListener(_onQueryChanged);
   }
 
-  List<Experience> get _results {
-    final query = _query.trim().toLowerCase();
-    final results = _matchingExperiences(query, _filters);
+  void _onQueryChanged() => setState(() {});
 
-    results.sort((a, b) {
-      if (_sort == 'Top rated') {
-        final byRating = b.rating.compareTo(a.rating);
-        if (byRating != 0) return byRating;
-      }
-      if (_sort == 'Most relevant' && query.isNotEmpty) {
-        final byRelevance = _relevance(
-          b,
-          query,
-        ).compareTo(_relevance(a, query));
-        if (byRelevance != 0) return byRelevance;
-      }
-      return b.createdAt.compareTo(a.createdAt);
-    });
-    return results;
-  }
-
-  int _relevance(Experience experience, String query) {
-    final company = experience.company.toLowerCase();
-    final position = experience.position.toLowerCase();
-    if (company == query || position == query) return 2;
-    if (company.startsWith(query) || position.startsWith(query)) return 1;
-    return 0;
+  @override
+  void dispose() {
+    _queryController.dispose();
+    super.dispose();
   }
 
   Future<void> _openFilters() async {
-    final query = _query.trim().toLowerCase();
-    final filters = await showModalBottomSheet<SearchFilterValues>(
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -73,26 +74,59 @@ class _SearchScreenState extends State<SearchScreen> {
           ),
           child: FractionallySizedBox(
             heightFactor: 0.92,
-            child: SearchFilters(
-              initialValues: _filters,
-              countMatches: (draft) =>
-                  _matchingExperiences(query, draft).length,
+            child: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _queryController,
+              builder: (context, query, child) {
+                final applied = context.watch<SearchProvider>();
+                final session = applied.session;
+                return SearchFilters(
+                  key: ValueKey(session),
+                  initialValues: applied.filters,
+                  restoring: applied.isRestoring,
+                  query: query.text,
+                  onApply: (filters) {
+                    Navigator.pop(sheetContext);
+                    if (applied.session == session) {
+                      applied.applyFilters(filters);
+                    }
+                  },
+                );
+              },
             ),
           ),
         );
       },
     );
-    if (mounted && filters != null) {
-      setState(() {
-        _filters = filters;
-      });
-    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final results = _results;
-    final chips = buildSearchFilterChips(_filters, setState);
+    final provider = context.watch<ExperienceProvider>();
+    final organizations = context.watch<OrganizationProvider>();
+    final applied = context.watch<SearchProvider>();
+    final session = applied.session;
+    final filters = applied.filters;
+    final search = ExperienceSearch(
+      experiences: provider.experiences,
+      organizations: organizations.organizations,
+      query: _queryController.text,
+    );
+    final error = provider.errorMessage;
+    final ready = !provider.isLoading && error == null;
+    search.reconcileFilters(
+      filters,
+      experiencesReady: ready,
+      organizationsReady:
+          !organizations.isLoading && organizations.errorMessage == null,
+    );
+    final results = ready
+        ? search.results(filters, applied.sort)
+        : const <Experience>[];
+    final chips = buildSearchFilterChips(filters, (remove) {
+      if (applied.session != session) return;
+      remove();
+      applied.applyFilters(filters);
+    });
     return Scaffold(
       appBar: AppBar(title: const Text('Search')),
       body: SafeArea(
@@ -103,15 +137,18 @@ class _SearchScreenState extends State<SearchScreen> {
               children: [
                 Expanded(
                   child: TextField(
-                    decoration: const InputDecoration(
+                    controller: _queryController,
+                    decoration: InputDecoration(
                       hintText: 'Organization or role',
-                      prefixIcon: Icon(Icons.search),
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: _queryController.text.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: 'Clear search',
+                              icon: const Icon(Icons.clear),
+                              onPressed: _queryController.clear,
+                            ),
                     ),
-                    onChanged: (value) {
-                      setState(() {
-                        _query = value;
-                      });
-                    },
                   ),
                 ),
                 const SizedBox(width: AppSpacing.sm),
@@ -134,11 +171,12 @@ class _SearchScreenState extends State<SearchScreen> {
               spacing: AppSpacing.md,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Text(
-                  results.length == 1
-                      ? '1 result'
-                      : '${results.length} results',
-                ),
+                if (ready)
+                  Text(
+                    results.length == 1
+                        ? '1 result'
+                        : '${results.length} results',
+                  ),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 228),
                   child: Row(
@@ -146,28 +184,23 @@ class _SearchScreenState extends State<SearchScreen> {
                       const Text('Sort:'),
                       const SizedBox(width: AppSpacing.xs),
                       Expanded(
-                        child: DropdownButton<String>(
-                          value: _sort,
+                        child: DropdownButton<SearchSort>(
+                          key: ValueKey(session),
+                          value: applied.sort,
                           isExpanded: true,
                           items: [
-                            for (final option in [
-                              'Most relevant',
-                              'Latest',
-                              'Top rated',
-                            ])
+                            for (final option in SearchSort.values)
                               DropdownMenuItem(
                                 value: option,
                                 child: Text(
-                                  option,
+                                  option.label,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                           ],
                           onChanged: (option) {
-                            if (option != null) {
-                              setState(() {
-                                _sort = option;
-                              });
+                            if (option != null && applied.session == session) {
+                              applied.setSort(option);
                             }
                           },
                         ),
@@ -178,7 +211,20 @@ class _SearchScreenState extends State<SearchScreen> {
               ],
             ),
             const SizedBox(height: AppSpacing.sm),
-            if (results.isEmpty) const Text('No matching experiences.'),
+            if (provider.isLoading)
+              const LoadingView()
+            else if (error != null)
+              ErrorView(message: error, onRetry: provider.loadExperiences)
+            else if (search.experiences.isEmpty)
+              const EmptyView(
+                icon: Icons.work_outline,
+                message: 'No experiences available yet.',
+              )
+            else if (results.isEmpty)
+              const EmptyView(
+                icon: Icons.search_off,
+                message: 'No matching experiences.',
+              ),
             for (final experience in results)
               Padding(
                 padding: const EdgeInsets.only(bottom: AppSpacing.sm),

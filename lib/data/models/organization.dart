@@ -20,8 +20,11 @@ class Organization {
   });
 
   factory Organization.fromMap(String id, Map<String, dynamic> data) {
+    final embeddedId = data['id'];
     return Organization(
-      id: data['id'] as String? ?? '',
+      id: embeddedId is String && embeddedId.trim().isNotEmpty
+          ? embeddedId
+          : id,
       name: data['name'] as String? ?? '',
       type: data['type'] as String? ?? '',
       industry: data['industry'] as String? ?? '',

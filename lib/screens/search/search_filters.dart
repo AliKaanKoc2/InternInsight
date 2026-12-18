@@ -1,86 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
-import '../../data/mock_data.dart';
-import '../../data/mock_organizations.dart';
-import '../../data/models/experience.dart';
+import '../../providers/experience_provider.dart';
+import '../../providers/organization_provider.dart';
+import '../../widgets/state_views.dart';
+import 'search_logic.dart';
 
-String _cityOf(Experience experience) =>
-    experience.location.split(',').first.trim();
-String _countryOf(Experience experience) =>
-    experience.location.split(',').last.trim();
-
-class SearchFilterValues {
-  static const defaultRating = RangeValues(3, 5);
-
-  final List<String> organizationTypes;
-  final List<String> industries;
-  final List<String> technologies;
-  String country;
-  String city;
-  String workType;
-  RangeValues rating;
-  bool verifiedOnly;
-
-  SearchFilterValues({
-    List<String> organizationTypes = const [],
-    List<String> industries = const [],
-    List<String> technologies = const [],
-    this.country = '',
-    this.city = '',
-    this.workType = '',
-    this.rating = defaultRating,
-    this.verifiedOnly = false,
-  }) : organizationTypes = List.of(organizationTypes),
-        industries = List.of(industries),
-        technologies = List.of(technologies);
-
-  SearchFilterValues.copy(SearchFilterValues other)
-      : this(
-    organizationTypes: other.organizationTypes,
-    industries: other.industries,
-    technologies: other.technologies,
-    country: other.country,
-    city: other.city,
-    workType: other.workType,
-    rating: other.rating,
-    verifiedOnly: other.verifiedOnly,
-  );
-
-  bool matches(Experience experience) {
-    if ((verifiedOnly && !experience.isVerified) ||
-        (country.isNotEmpty && country != _countryOf(experience)) ||
-        (city.isNotEmpty && city != _cityOf(experience)) ||
-        (workType.isNotEmpty && workType != experience.workType) ||
-        (technologies.isNotEmpty &&
-            !technologies.any(experience.technologies.contains)) ||
-        (rating != defaultRating &&
-            (experience.rating < rating.start ||
-                experience.rating > rating.end))) {
-      return false;
-    }
-
-    if (organizationTypes.isEmpty && industries.isEmpty) return true;
-
-    for (final organization in mockOrganizations) {
-      if (organization.id == experience.organizationId) {
-        final type = organization.type == 'Research Institute'
-            ? 'Research'
-            : organization.type;
-        return (organizationTypes.isEmpty ||
-            organizationTypes.contains(type)) &&
-            (industries.isEmpty || industries.contains(organization.industry));
-      }
-    }
-    return false;
-  }
-}
+export 'search_logic.dart';
 
 List<Chip> buildSearchFilterChips(
-    SearchFilterValues filters,
-    void Function(VoidCallback) applyChange,
-    ) {
+  SearchFilterValues filters,
+  void Function(VoidCallback) applyChange,
+) {
   Chip removable(String label, VoidCallback remove) {
     return Chip(label: Text(label), onDeleted: () => applyChange(remove));
   }
@@ -101,7 +34,7 @@ List<Chip> buildSearchFilterChips(
     if (filters.rating != SearchFilterValues.defaultRating)
       removable(
         'Rating ${filters.rating.start.toStringAsFixed(1)}–${filters.rating.end.toStringAsFixed(1)}',
-            () => filters.rating = SearchFilterValues.defaultRating,
+        () => filters.rating = SearchFilterValues.defaultRating,
       ),
     if (filters.verifiedOnly)
       removable('Verified only', () => filters.verifiedOnly = false),
@@ -112,11 +45,15 @@ class SearchFilters extends StatefulWidget {
   const SearchFilters({
     super.key,
     required this.initialValues,
-    required this.countMatches,
+    required this.restoring,
+    required this.query,
+    required this.onApply,
   });
 
   final SearchFilterValues initialValues;
-  final int Function(SearchFilterValues) countMatches;
+  final bool restoring;
+  final String query;
+  final ValueChanged<SearchFilterValues> onApply;
 
   @override
   State<SearchFilters> createState() => _SearchFiltersState();
@@ -124,17 +61,28 @@ class SearchFilters extends StatefulWidget {
 
 class _SearchFiltersState extends State<SearchFilters> {
   late SearchFilterValues _draft;
+  bool _edited = false;
   final _technologyController = TextEditingController();
-  final _countries = {for (final item in mockExperiences) _countryOf(item)};
-  final _industries = {for (final org in mockOrganizations) org.industry};
-  final _technologies = {
-    for (final item in mockExperiences) ...item.technologies,
-  };
 
   @override
   void initState() {
     super.initState();
     _draft = SearchFilterValues.copy(widget.initialValues);
+  }
+
+  @override
+  void didUpdateWidget(covariant SearchFilters oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.restoring && !widget.restoring && !_edited) {
+      _draft = SearchFilterValues.copy(widget.initialValues);
+    }
+  }
+
+  void _edit(VoidCallback change) {
+    setState(() {
+      _edited = true;
+      change();
+    });
   }
 
   @override
@@ -163,7 +111,7 @@ class _SearchFiltersState extends State<SearchFilters> {
             showCheckmark: false,
             label: Text(clearLabel),
             selected: selected.isEmpty,
-            onSelected: (_) => setState(selected.clear),
+            onSelected: (_) => _edit(selected.clear),
           ),
         for (final option in options)
           FilterChip(
@@ -171,7 +119,7 @@ class _SearchFiltersState extends State<SearchFilters> {
             label: Text(option),
             selected: selected.contains(option),
             onSelected: (enabled) {
-              setState(() {
+              _edit(() {
                 if (enabled) {
                   selected.add(option);
                 } else {
@@ -185,20 +133,23 @@ class _SearchFiltersState extends State<SearchFilters> {
   }
 
   Widget _locationDropdown(
-      String label,
-      String value,
-      Iterable<String> options,
-      ValueChanged<String> onChanged,
-      ) {
+    String label,
+    String value,
+    Iterable<String> options,
+    ValueChanged<String> onChanged,
+  ) {
     return InputDecorator(
       decoration: InputDecoration(labelText: label),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
+          key: ValueKey(label),
           value: value,
           isDense: true,
           isExpanded: true,
           items: [
             const DropdownMenuItem(value: '', child: Text('Any')),
+            if (value.isNotEmpty && !options.contains(value))
+              DropdownMenuItem(value: value, child: Text(value)),
             for (final option in options)
               DropdownMenuItem(
                 value: option,
@@ -207,9 +158,7 @@ class _SearchFiltersState extends State<SearchFilters> {
           ],
           onChanged: (choice) {
             if (choice != null) {
-              setState(() {
-                onChanged(choice);
-              });
+              _edit(() => onChanged(choice));
             }
           },
         ),
@@ -219,15 +168,41 @@ class _SearchFiltersState extends State<SearchFilters> {
 
   @override
   Widget build(BuildContext context) {
-    final count = widget.countMatches(_draft);
-    final cities = {
-      for (final item in mockExperiences)
-        if (_draft.country.isEmpty || _countryOf(item) == _draft.country)
-          _cityOf(item),
-    };
+    final experienceProvider = context.watch<ExperienceProvider>();
+    final organizationProvider = context.watch<OrganizationProvider>();
+    final search = ExperienceSearch(
+      experiences: experienceProvider.experiences,
+      organizations: organizationProvider.organizations,
+      query: widget.query,
+    );
+    final experiences = search.experiences;
+    final organizations = search.organizations;
+    final experienceError = experienceProvider.errorMessage;
+    final organizationError = organizationProvider.errorMessage;
+    final experiencesReady =
+        !experienceProvider.isLoading && experienceError == null;
+    final organizationsReady =
+        !organizationProvider.isLoading && organizationError == null;
+
+    // Only a successful snapshot can tell us that a choice has disappeared.
+    search.reconcileFilters(
+      _draft,
+      experiencesReady: experiencesReady,
+      organizationsReady: organizationsReady,
+    );
+    final countries = search.countries;
+    final technologies = search.technologies;
+    final types = search.types;
+    final industries = search.industries;
+    final cities = search.citiesFor(_draft.country);
+
+    final count =
+        experiencesReady && (organizationsReady || !_draft.usesOrganization)
+        ? search.count(_draft)
+        : null;
     final technologyQuery = _technologyController.text.trim().toLowerCase();
-    final matchingTechnologies = _technologies.where(
-          (technology) => technology.toLowerCase().contains(technologyQuery),
+    final matchingTechnologies = technologies.where(
+      (technology) => technology.toLowerCase().contains(technologyQuery),
     );
     final heading = Row(
       children: [
@@ -240,9 +215,27 @@ class _SearchFiltersState extends State<SearchFilters> {
       ],
     );
     final fields = <Widget>[
+      if (experienceProvider.isLoading)
+        const LinearProgressIndicator(semanticsLabel: 'Loading experiences')
+      else if (experienceError != null)
+        ErrorView(
+          message: experienceError,
+          onRetry: experienceProvider.loadExperiences,
+        )
+      else if (experiences.isEmpty)
+        const Text('No experiences available yet.'),
       _sectionLabel('Organization type'),
+      if (organizationProvider.isLoading)
+        const LinearProgressIndicator(semanticsLabel: 'Loading organizations')
+      else if (organizationError != null)
+        ErrorView(
+          message: organizationError,
+          onRetry: organizationProvider.loadOrganizations,
+        )
+      else if (organizations.isEmpty)
+        const Text('No organizations available yet.'),
       _multiSelectChips(
-        options: const ['Company', 'University', 'Research'],
+        options: types,
         selected: _draft.organizationTypes,
         clearLabel: 'All',
       ),
@@ -251,9 +244,9 @@ class _SearchFiltersState extends State<SearchFilters> {
       Row(
         children: [
           Expanded(
-            child: _locationDropdown('Country', _draft.country, _countries, (
-                value,
-                ) {
+            child: _locationDropdown('Country', _draft.country, countries, (
+              value,
+            ) {
               if (value != _draft.country) {
                 _draft.country = value;
                 _draft.city = '';
@@ -271,7 +264,7 @@ class _SearchFiltersState extends State<SearchFilters> {
       const SizedBox(height: AppSpacing.md),
       _sectionLabel('Industry'),
       _multiSelectChips(
-        options: _industries,
+        options: industries,
         selected: _draft.industries,
         clearLabel: 'Any',
       ),
@@ -300,16 +293,14 @@ class _SearchFiltersState extends State<SearchFilters> {
       Wrap(
         spacing: AppSpacing.sm,
         children: [
-          for (final option in ['', 'On-site', 'Hybrid', 'Remote'])
+          for (final option in ['', ...SearchFilterValues.workTypes])
             ChoiceChip(
               showCheckmark: false,
               label: Text(option.isEmpty ? 'Any' : option),
               selected: _draft.workType == option,
               onSelected: (selected) {
                 if (selected) {
-                  setState(() {
-                    _draft.workType = option;
-                  });
+                  _edit(() => _draft.workType = option);
                 }
               },
             ),
@@ -320,17 +311,17 @@ class _SearchFiltersState extends State<SearchFilters> {
         'Rating ${_draft.rating.start.toStringAsFixed(1)}–${_draft.rating.end.toStringAsFixed(1)}',
       ),
       RangeSlider(
-        values: _draft.rating,
-        min: 3,
-        max: 5,
+        values: RangeValues(_draft.rating.start, _draft.rating.end),
+        min: SearchFilterValues.defaultRating.start,
+        max: SearchFilterValues.defaultRating.end,
         divisions: 20,
         labels: RangeLabels(
           _draft.rating.start.toStringAsFixed(1),
           _draft.rating.end.toStringAsFixed(1),
         ),
         onChanged: (value) {
-          setState(() {
-            _draft.rating = value;
+          _edit(() {
+            _draft.rating = (start: value.start, end: value.end);
           });
         },
       ),
@@ -340,9 +331,7 @@ class _SearchFiltersState extends State<SearchFilters> {
           Switch(
             value: _draft.verifiedOnly,
             onChanged: (value) {
-              setState(() {
-                _draft.verifiedOnly = value;
-              });
+              _edit(() => _draft.verifiedOnly = value);
             },
           ),
         ],
@@ -353,7 +342,7 @@ class _SearchFiltersState extends State<SearchFilters> {
         TextButton(
           onPressed: () {
             _technologyController.clear();
-            setState(() {
+            _edit(() {
               _draft = SearchFilterValues();
             });
           },
@@ -362,8 +351,14 @@ class _SearchFiltersState extends State<SearchFilters> {
         const SizedBox(width: AppSpacing.sm),
         Expanded(
           child: ElevatedButton(
-            onPressed: () => Navigator.pop(context, _draft),
-            child: Text(count == 1 ? 'Show 1 result' : 'Show $count results'),
+            onPressed: count == null
+                ? null
+                : () => widget.onApply(SearchFilterValues.copy(_draft)),
+            child: Text(switch (count) {
+              null => 'Show results',
+              1 => 'Show 1 result',
+              _ => 'Show $count results',
+            }),
           ),
         ),
       ],
