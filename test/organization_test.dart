@@ -1,13 +1,17 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:intern_insight/data/mock_data.dart';
-import 'package:intern_insight/data/mock_organizations.dart';
 import 'package:intern_insight/data/models/organization.dart';
 
 void main() {
   test('round trip preserves the document ID linked to an experience', () {
-    final experience = mockExperiences.first;
-    final organization = mockOrganizations.singleWhere(
-      (item) => item.id == experience.organizationId,
+    const organization = Organization(
+      id: 'org_001',
+      name: 'Example Company',
+      type: 'Company',
+      industry: 'Software',
+      location: 'Istanbul, Türkiye',
+      logoUrl: '',
+      rating: 4.0,
+      experienceCount: 1,
     );
     final data = organization.toMap();
     expect(data.containsKey('id'), isFalse);
@@ -16,7 +20,7 @@ void main() {
 
     expect(loaded.id, organization.id);
     expect(loaded.id, isNotEmpty);
-    expect(loaded.id, experience.organizationId);
+    expect(loaded.id, 'org_001');
   });
 
   for (final value in [null, '', '   ', 42]) {
