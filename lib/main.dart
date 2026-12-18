@@ -48,6 +48,7 @@ class InternInsightApp extends StatelessWidget {
           create: (_) => AuthProvider(FirebaseAuthService()),
         ),
         ChangeNotifierProvider(
+          lazy: false,
           create: (context) => SearchProvider(context.read<AuthProvider>()),
         ),
         ChangeNotifierProvider(create: (_) => OrganizationProvider()),

@@ -45,11 +45,13 @@ class SearchFilters extends StatefulWidget {
   const SearchFilters({
     super.key,
     required this.initialValues,
+    required this.restoring,
     required this.query,
     required this.onApply,
   });
 
   final SearchFilterValues initialValues;
+  final bool restoring;
   final String query;
   final ValueChanged<SearchFilterValues> onApply;
 
@@ -59,12 +61,28 @@ class SearchFilters extends StatefulWidget {
 
 class _SearchFiltersState extends State<SearchFilters> {
   late SearchFilterValues _draft;
+  bool _edited = false;
   final _technologyController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _draft = SearchFilterValues.copy(widget.initialValues);
+  }
+
+  @override
+  void didUpdateWidget(covariant SearchFilters oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.restoring && !widget.restoring && !_edited) {
+      _draft = SearchFilterValues.copy(widget.initialValues);
+    }
+  }
+
+  void _edit(VoidCallback change) {
+    setState(() {
+      _edited = true;
+      change();
+    });
   }
 
   @override
@@ -93,7 +111,7 @@ class _SearchFiltersState extends State<SearchFilters> {
             showCheckmark: false,
             label: Text(clearLabel),
             selected: selected.isEmpty,
-            onSelected: (_) => setState(selected.clear),
+            onSelected: (_) => _edit(selected.clear),
           ),
         for (final option in options)
           FilterChip(
@@ -101,7 +119,7 @@ class _SearchFiltersState extends State<SearchFilters> {
             label: Text(option),
             selected: selected.contains(option),
             onSelected: (enabled) {
-              setState(() {
+              _edit(() {
                 if (enabled) {
                   selected.add(option);
                 } else {
@@ -125,11 +143,13 @@ class _SearchFiltersState extends State<SearchFilters> {
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
           key: ValueKey(label),
-          value: options.contains(value) ? value : '',
+          value: value,
           isDense: true,
           isExpanded: true,
           items: [
             const DropdownMenuItem(value: '', child: Text('Any')),
+            if (value.isNotEmpty && !options.contains(value))
+              DropdownMenuItem(value: value, child: Text(value)),
             for (final option in options)
               DropdownMenuItem(
                 value: option,
@@ -138,9 +158,7 @@ class _SearchFiltersState extends State<SearchFilters> {
           ],
           onChanged: (choice) {
             if (choice != null) {
-              setState(() {
-                onChanged(choice);
-              });
+              _edit(() => onChanged(choice));
             }
           },
         ),
@@ -166,27 +184,17 @@ class _SearchFiltersState extends State<SearchFilters> {
     final organizationsReady =
         !organizationProvider.isLoading && organizationError == null;
 
+    // Only a successful snapshot can tell us that a choice has disappeared.
+    search.reconcileFilters(
+      _draft,
+      experiencesReady: experiencesReady,
+      organizationsReady: organizationsReady,
+    );
     final countries = search.countries;
     final technologies = search.technologies;
     final types = search.types;
     final industries = search.industries;
-
-    // Only a successful snapshot can tell us that a choice has disappeared.
-    if (experiencesReady &&
-        _draft.country.isNotEmpty &&
-        !countries.contains(_draft.country)) {
-      _draft.country = '';
-      _draft.city = '';
-    }
     final cities = search.citiesFor(_draft.country);
-    if (experiencesReady) {
-      if (!cities.contains(_draft.city)) _draft.city = '';
-      _draft.technologies.retainWhere(technologies.contains);
-    }
-    if (organizationsReady) {
-      _draft.organizationTypes.retainWhere(types.contains);
-      _draft.industries.retainWhere(industries.contains);
-    }
 
     final count =
         experiencesReady && (organizationsReady || !_draft.usesOrganization)
@@ -285,16 +293,14 @@ class _SearchFiltersState extends State<SearchFilters> {
       Wrap(
         spacing: AppSpacing.sm,
         children: [
-          for (final option in ['', 'On-site', 'Hybrid', 'Remote'])
+          for (final option in ['', ...SearchFilterValues.workTypes])
             ChoiceChip(
               showCheckmark: false,
               label: Text(option.isEmpty ? 'Any' : option),
               selected: _draft.workType == option,
               onSelected: (selected) {
                 if (selected) {
-                  setState(() {
-                    _draft.workType = option;
-                  });
+                  _edit(() => _draft.workType = option);
                 }
               },
             ),
@@ -306,15 +312,15 @@ class _SearchFiltersState extends State<SearchFilters> {
       ),
       RangeSlider(
         values: RangeValues(_draft.rating.start, _draft.rating.end),
-        min: 3,
-        max: 5,
+        min: SearchFilterValues.defaultRating.start,
+        max: SearchFilterValues.defaultRating.end,
         divisions: 20,
         labels: RangeLabels(
           _draft.rating.start.toStringAsFixed(1),
           _draft.rating.end.toStringAsFixed(1),
         ),
         onChanged: (value) {
-          setState(() {
+          _edit(() {
             _draft.rating = (start: value.start, end: value.end);
           });
         },
@@ -325,9 +331,7 @@ class _SearchFiltersState extends State<SearchFilters> {
           Switch(
             value: _draft.verifiedOnly,
             onChanged: (value) {
-              setState(() {
-                _draft.verifiedOnly = value;
-              });
+              _edit(() => _draft.verifiedOnly = value);
             },
           ),
         ],
@@ -338,7 +342,7 @@ class _SearchFiltersState extends State<SearchFilters> {
         TextButton(
           onPressed: () {
             _technologyController.clear();
-            setState(() {
+            _edit(() {
               _draft = SearchFilterValues();
             });
           },

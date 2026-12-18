@@ -21,6 +21,7 @@ class SearchScreen extends StatefulWidget {
     required OrganizationProvider organizationProvider,
     required SearchProvider searchProvider,
     required WidgetBuilder detailBuilder,
+    Widget home = const SearchScreen(),
   }) {
     return MultiProvider(
       providers: [
@@ -31,7 +32,7 @@ class SearchScreen extends StatefulWidget {
         ),
       ],
       child: MaterialApp(
-        home: const SearchScreen(),
+        home: home,
         routes: {
           AppRoutes.search: (_) => const SearchScreen(),
           AppRoutes.experienceDetail: detailBuilder,
@@ -81,6 +82,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 return SearchFilters(
                   key: ValueKey(session),
                   initialValues: applied.filters,
+                  restoring: applied.isRestoring,
                   query: query.text,
                   onApply: (filters) {
                     Navigator.pop(sheetContext);
@@ -100,16 +102,23 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<ExperienceProvider>();
+    final organizations = context.watch<OrganizationProvider>();
     final applied = context.watch<SearchProvider>();
     final session = applied.session;
     final filters = applied.filters;
     final search = ExperienceSearch(
       experiences: provider.experiences,
-      organizations: context.watch<OrganizationProvider>().organizations,
+      organizations: organizations.organizations,
       query: _queryController.text,
     );
     final error = provider.errorMessage;
     final ready = !provider.isLoading && error == null;
+    search.reconcileFilters(
+      filters,
+      experiencesReady: ready,
+      organizationsReady:
+          !organizations.isLoading && organizations.errorMessage == null,
+    );
     final results = ready
         ? search.results(filters, applied.sort)
         : const <Experience>[];

@@ -1,25 +1,32 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intern_insight/core/routes/app_routes.dart';
 import 'package:intern_insight/data/models/experience.dart';
 import 'package:intern_insight/data/models/organization.dart';
+import 'package:intern_insight/providers/admin_provider.dart';
 import 'package:intern_insight/providers/auth_provider.dart';
 import 'package:intern_insight/providers/experience_provider.dart';
 import 'package:intern_insight/providers/organization_provider.dart';
 import 'package:intern_insight/providers/search_provider.dart';
+import 'package:intern_insight/screens/home/home_screen.dart';
+import 'package:intern_insight/screens/main_shell.dart';
 import 'package:intern_insight/screens/search/search_filters.dart';
 import 'package:intern_insight/screens/search/search_screen.dart';
 import 'package:intern_insight/services/search_preferences.dart';
 import 'package:intern_insight/widgets/experience_card.dart';
 import 'package:intern_insight/widgets/state_views.dart';
+import 'package:provider/provider.dart';
 
 class _MemoryPreferences {
   final values = <String, String>{};
   int writes = 0;
   Completer<void>? pauseNextWrite;
+
+  Future<String?> readString(String key) async => values[key];
 
   Future<void> writeString(String key, String value) async {
     writes++;
@@ -37,10 +44,33 @@ class _FakeAuthProvider extends ChangeNotifier implements AuthProvider {
   @override
   String? uid = 'first';
 
+  @override
+  ProfileStatus get profileStatus => ProfileStatus.loadFailed;
+
+  @override
+  Null get profile => null;
+
+  @override
+  String get profileError => 'Could not load your profile. Try again.';
+
+  @override
+  Future<void> reloadProfile() async {}
+
+  @override
+  Future<void> signOut() async {}
+
   void publish(String? value) {
     uid = value;
     notifyListeners();
   }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeAdminProvider extends ChangeNotifier implements AdminProvider {
+  @override
+  bool get isAdmin => false;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -150,7 +180,10 @@ void main() {
     preferences = _MemoryPreferences();
     search = SearchProvider(
       auth,
-      preferences: SearchPreferences(writeString: preferences.writeString),
+      preferences: SearchPreferences(
+        readString: preferences.readString,
+        writeString: preferences.writeString,
+      ),
     );
     addTearDown(auth.dispose);
     addTearDown(search.dispose);
@@ -233,6 +266,7 @@ void main() {
   test(
     'rapid updates wait for earlier writes and keep their original UID',
     () async {
+      await pumpEventQueue();
       final firstWrite = Completer<void>();
       preferences.pauseNextWrite = firstWrite;
       search.applyFilters(SearchFilterValues(technologies: ['Dart']));
@@ -240,6 +274,7 @@ void main() {
       auth.publish('second');
       expect(search.filters.technologies, isEmpty);
       expect(search.sort, SearchSort.mostRelevant);
+      await pumpEventQueue();
       search.applyFilters(SearchFilterValues(technologies: ['SQL']));
       search.setSort(SearchSort.topRated);
       auth.publish(null);
@@ -271,6 +306,127 @@ void main() {
       ]);
     },
   );
+
+  testWidgets('restored chips and order agree in MainShell and Home search', (
+    tester,
+  ) async {
+    final admin = _FakeAdminProvider();
+    addTearDown(admin.dispose);
+    auth.publish(null);
+    await SearchPreferences(writeString: preferences.writeString).save(
+      uid: 'first',
+      filters: SearchFilterValues(country: 'Norway', workType: 'Hybrid'),
+      sort: SearchSort.topRated,
+    );
+    final newer = Experience.fromMap('newer', {
+      'location': 'Oslo, Norway',
+      'workType': 'Hybrid',
+      'rating': 3,
+      'createdAt': Timestamp.fromMillisecondsSinceEpoch(2000),
+    });
+    final older = Experience.fromMap('older', {
+      'location': 'Bergen, Norway',
+      'workType': 'Hybrid',
+      'rating': 5,
+      'createdAt': Timestamp.fromMillisecondsSinceEpoch(1000),
+    });
+    provider.publish([newer, older, other]);
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthProvider>.value(value: auth),
+          ChangeNotifierProvider<AdminProvider>.value(value: admin),
+        ],
+        child: SearchScreen.testApp(
+          provider: provider,
+          organizationProvider: organizations,
+          searchProvider: search,
+          detailBuilder: (_) => const SizedBox.shrink(),
+          home: const MainShell(),
+        ),
+      ),
+    );
+    expect(find.byType(LoadingView, skipOffstage: false), findsNothing);
+    auth.publish('first');
+    await tester.pumpAndSettle();
+
+    void expectRestoredSearch() {
+      expect(find.text('Norway'), findsOneWidget);
+      expect(find.text('Hybrid'), findsOneWidget);
+      expect(find.text('Top rated'), findsOneWidget);
+      expect(
+        tester
+            .widgetList<ExperienceCard>(find.byType(ExperienceCard))
+            .map((card) => card.experience.id),
+        ['older', 'newer'],
+      );
+    }
+
+    await tester.tap(find.text('Search'));
+    await tester.pumpAndSettle();
+    expectRestoredSearch();
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(HomeScreen),
+        matching: find.byTooltip('Search'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expectRestoredSearch();
+    expect(preferences.writes, 1);
+  });
+
+  testWidgets('restored choices wait for successful live data', (tester) async {
+    auth.publish(null);
+    organizations.loadOrganizations();
+    await SearchPreferences(writeString: preferences.writeString).save(
+      uid: 'first',
+      filters: SearchFilterValues(
+        organizationTypes: ['Research', 'Removed'],
+        industries: ['Science'],
+        technologies: ['Dart', 'Rust'],
+        country: 'Sweden',
+        city: 'Stockholm',
+      ),
+      sort: SearchSort.latest,
+    );
+    await tester.binding.setSurfaceSize(const Size(800, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    auth.publish('first');
+    await openSearch(tester);
+    await tester.pump();
+    expect(find.text('Filters 7'), findsOneWidget);
+    await tester.tap(find.text('Filters 7'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    Finder selectedLocation(String label, String value) => find
+        .descendant(of: find.byKey(ValueKey(label)), matching: find.text(value))
+        .hitTestable();
+
+    expect(selectedLocation('Country', 'Sweden'), findsOneWidget);
+    expect(selectedLocation('City', 'Stockholm'), findsOneWidget);
+    provider.publish([], error: 'Experiences unavailable');
+    organizations.publish([], error: 'Organizations unavailable');
+    await tester.pumpAndSettle();
+    expect(selectedLocation('Country', 'Sweden'), findsOneWidget);
+
+    provider.publish([linked, unlinked]);
+    organizations.publish([institute]);
+    await tester.pumpAndSettle();
+    expect(selectedLocation('Country', 'Any'), findsOneWidget);
+    expect(selectedLocation('City', 'Any'), findsOneWidget);
+    await tester.tap(inSheet('Show 1 result'));
+    await tester.pumpAndSettle();
+    expect(find.text('Filters 3'), findsOneWidget);
+    expect(find.byKey(const ValueKey('linked')), findsOneWidget);
+    final filters = preferences.snapshot('first')['filters'];
+    expect(filters['organizationTypes'], ['Research']);
+    expect(filters['industries'], ['Science']);
+    expect(filters['technologies'], ['Dart']);
+  });
 
   test(
     'a failed write leaves search usable and the next snapshot can save',

@@ -31,6 +31,7 @@ Set<String> _choices(Iterable<String> values) => values
 
 class SearchFilterValues {
   static const defaultRating = (start: 3.0, end: 5.0);
+  static const workTypes = ['On-site', 'Hybrid', 'Remote'];
 
   final List<String> organizationTypes;
   final List<String> industries;
@@ -128,6 +129,34 @@ class ExperienceSearch {
         .where((item) => country.isEmpty || _countryOf(item) == country)
         .map(_cityOf),
   );
+
+  void reconcileFilters(
+    SearchFilterValues filters, {
+    required bool experiencesReady,
+    required bool organizationsReady,
+  }) {
+    if (experiencesReady) {
+      if (filters.country.isNotEmpty && !countries.contains(filters.country)) {
+        filters.country = '';
+        filters.city = '';
+      }
+      if (filters.city.isNotEmpty &&
+          !citiesFor(filters.country).contains(filters.city)) {
+        filters.city = '';
+      }
+      if (filters.technologies.isNotEmpty) {
+        filters.technologies.retainWhere(technologies.contains);
+      }
+    }
+    if (organizationsReady) {
+      if (filters.organizationTypes.isNotEmpty) {
+        filters.organizationTypes.retainWhere(types.contains);
+      }
+      if (filters.industries.isNotEmpty) {
+        filters.industries.retainWhere(industries.contains);
+      }
+    }
+  }
 
   int? _relevance(Experience experience) {
     if (_query.isEmpty) return 0;
