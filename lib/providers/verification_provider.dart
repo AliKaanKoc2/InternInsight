@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/models/verification_request.dart';
 import '../services/verification_service.dart';
+import '../services/write_result.dart';
 
 class VerificationProvider extends ChangeNotifier {
   final VerificationService _service = VerificationService();
@@ -108,12 +109,12 @@ class VerificationProvider extends ChangeNotifier {
     );
   }
 
-  Future<void> submitRequest(VerificationRequest request) =>
+  Future<WriteResult> submitRequest(VerificationRequest request) =>
       _service.submitRequest(request);
 
-  Future<void> approve(String id) => _service.updateStatus(id, 'Approved');
+  Future<WriteResult> approve(String id) => _service.updateStatus(id, 'Approved');
 
-  Future<void> reject(String id, String reason) =>
+  Future<WriteResult> reject(String id, String reason) =>
       _service.updateStatus(id, 'Rejected', rejectReason: reason);
 
   @override

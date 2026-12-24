@@ -9,6 +9,7 @@ import '../../data/models/verification_request.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/organization_provider.dart';
 import '../../providers/verification_provider.dart';
+import '../../services/write_result.dart';
 import '../../widgets/state_views.dart';
 
 class VerificationScreen extends StatefulWidget {
@@ -79,10 +80,18 @@ class _VerificationScreenState extends State<VerificationScreen> {
 
     setState(() => _isSubmitting = true);
     try {
-      await context.read<VerificationProvider>().submitRequest(request);
+      final result = await context.read<VerificationProvider>().submitRequest(
+        request,
+      );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Request submitted')),
+        SnackBar(
+          content: Text(
+            result == WriteResult.queued
+                ? offlineSaveMessage
+                : 'Request submitted',
+          ),
+        ),
       );
       _formKey.currentState!.reset();
       _roleController.clear();

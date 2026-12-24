@@ -10,6 +10,7 @@ import '../../data/models/organization.dart';
 import '../../providers/experience_provider.dart';
 import '../../providers/organization_provider.dart';
 import '../../providers/verification_provider.dart';
+import '../../services/write_result.dart';
 import '../../widgets/state_views.dart';
 
 /// Create a new experience, or edit one when an [Experience] is passed
@@ -346,17 +347,19 @@ class _AddExperienceScreenState extends State<AddExperienceScreen> {
     setState(() => _isSaving = true);
     try {
       final provider = context.read<ExperienceProvider>();
-      if (editing == null) {
-        await provider.addExperience(experience);
-      } else {
-        await provider.updateExperience(experience);
-      }
+      final result = editing == null
+          ? await provider.addExperience(experience)
+          : await provider.updateExperience(experience);
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            editing == null ? 'Experience shared' : 'Experience updated',
+            result == WriteResult.queued
+                ? offlineSaveMessage
+                : editing == null
+                ? 'Experience shared'
+                : 'Experience updated',
           ),
         ),
       );

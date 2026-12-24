@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../data/models/experience.dart';
+import 'write_result.dart';
 
 class ExperienceService {
   final CollectionReference<Map<String, dynamic>> _collection =
@@ -33,20 +34,18 @@ class ExperienceService {
   }
 
   // CREATE
-  Future<String> addExperience(Experience experience) async {
+  Future<WriteResult> addExperience(Experience experience) async {
     final data = experience.toMap();
 
     data['authorId'] = _currentUserId;
     data['createdAt'] = FieldValue.serverTimestamp();
     data['isVerified'] = false;
 
-    final doc = await _collection.add(data);
-
-    return doc.id;
+    return waitForServer(_collection.add(data));
   }
 
   // UPDATE
-  Future<void> updateExperience(Experience experience) async {
+  Future<WriteResult> updateExperience(Experience experience) async {
     final userId = _currentUserId;
 
     if (experience.authorId != userId) {
@@ -59,17 +58,17 @@ class ExperienceService {
     data.remove('createdAt');
     data.remove('isVerified');
 
-    await _collection.doc(experience.id).update(data);
+    return waitForServer(_collection.doc(experience.id).update(data));
   }
 
   // DELETE
-  Future<void> deleteExperience(Experience experience) async {
+  Future<WriteResult> deleteExperience(Experience experience) async {
     final userId = _currentUserId;
 
     if (experience.authorId != userId) {
       throw StateError('You can only delete your own experiences.');
     }
 
-    await _collection.doc(experience.id).delete();
+    return waitForServer(_collection.doc(experience.id).delete());
   }
 }
