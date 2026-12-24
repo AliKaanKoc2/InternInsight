@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
-import '../../data/models/organization.dart';
 import '../../data/models/verification_request.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/organization_provider.dart';
@@ -25,7 +24,9 @@ class _VerificationScreenState extends State<VerificationScreen> {
   final _departmentController = TextEditingController();
   final _periodController = TextEditingController();
 
-  Organization? _organization;
+  // The ID, not the object: the list is rebuilt with new objects whenever
+  // Firestore sends an update.
+  String? _organizationId;
   String? _fileName;
   bool _showFileError = false;
   bool _isSubmitting = false;
@@ -60,7 +61,12 @@ class _VerificationScreenState extends State<VerificationScreen> {
     if (!formValid || _fileName == null) return;
 
     final profile = context.read<AuthProvider>().profile;
-    final organization = _organization!;
+    final organization = context
+        .read<OrganizationProvider>()
+        .organizations
+        .where((item) => item.id == _organizationId)
+        .firstOrNull;
+    if (organization == null) return;
 
     final request = VerificationRequest(
       id: '',
@@ -98,7 +104,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
       _departmentController.clear();
       _periodController.clear();
       setState(() {
-        _organization = null;
+        _organizationId = null;
         _fileName = null;
       });
     } catch (_) {
@@ -125,22 +131,26 @@ class _VerificationScreenState extends State<VerificationScreen> {
             key: _formKey,
             child: Column(
               children: [
-                DropdownButtonFormField<Organization>(
+                DropdownButtonFormField<String>(
+                  // Start over if the available organizations change.
+                  key: ValueKey(organizations.map((o) => o.id).join(',')),
                   isExpanded: true,
-                  initialValue: _organization,
+                  initialValue: organizations.any((o) => o.id == _organizationId)
+                      ? _organizationId
+                      : null,
                   decoration: const InputDecoration(labelText: 'Organization'),
                   hint: const Text('Select an organization'),
                   items: [
                     for (final organization in organizations)
                       DropdownMenuItem(
-                        value: organization,
+                        value: organization.id,
                         child: Text(
                           organization.name,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
                   ],
-                  onChanged: (value) => setState(() => _organization = value),
+                  onChanged: (value) => setState(() => _organizationId = value),
                   validator: (value) =>
                   value == null ? 'Select the organization.' : null,
                 ),
@@ -254,7 +264,10 @@ class _VerificationScreenState extends State<VerificationScreen> {
                       titleAlignment: ListTileTitleAlignment.center,
                       title: Text(request.organizationName),
                       subtitle: Text(
-                        '${request.role}\nSubmitted ${request.submittedAt}',
+                        request.submittedAt.isEmpty
+                            ? '${request.role}\nWaiting to be sent'
+                            : '${request.role}\n'
+                                  'Submitted ${request.submittedAt}',
                       ),
                       isThreeLine: true,
                       trailing: Text(

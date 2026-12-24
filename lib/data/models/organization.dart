@@ -1,3 +1,5 @@
+import 'field_readers.dart';
+
 class Organization {
   final String id;
   final String name;
@@ -25,13 +27,13 @@ class Organization {
       id: embeddedId is String && embeddedId.trim().isNotEmpty
           ? embeddedId
           : id,
-      name: data['name'] as String? ?? '',
-      type: data['type'] as String? ?? '',
-      industry: data['industry'] as String? ?? '',
-      location: data['location'] as String? ?? '',
-      logoUrl: data['logoUrl'] as String? ?? '',
-      rating: (data['rating'] as num?)?.toDouble() ?? 0.0,
-      experienceCount: data['experienceCount'] as int? ?? 0,
+      name: readText(data['name']),
+      type: readText(data['type']),
+      industry: readText(data['industry']),
+      location: readText(data['location']),
+      logoUrl: readText(data['logoUrl']),
+      rating: readDouble(data['rating']),
+      experienceCount: readInt(data['experienceCount']),
     );
   }
 
