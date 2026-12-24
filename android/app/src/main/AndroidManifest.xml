@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Firebase and the organization logos need internet in release builds. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="intern_insight"
+        android:label="InternInsight"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

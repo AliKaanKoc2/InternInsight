@@ -8,6 +8,7 @@ import '../data/models/organization.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/experience_provider.dart';
+import 'organization_logo.dart';
 
 class OrganizationCard extends StatelessWidget {
   final Organization organization;
@@ -33,7 +34,7 @@ class OrganizationCard extends StatelessWidget {
 
     return Card(
       child: ListTile(
-        leading: Image.network(organization.logoUrl, width: 48, height: 48),
+        leading: OrganizationLogo(url: organization.logoUrl),
         title: Text(organization.name, style: AppTextStyles.heading),
         subtitle: Text(
           '${organization.industry} · ${organization.location}',

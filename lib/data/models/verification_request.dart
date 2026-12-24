@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'field_readers.dart';
+
 class VerificationRequest {
   final String id;
   final String userId;
@@ -34,18 +36,20 @@ class VerificationRequest {
   factory VerificationRequest.fromMap(String id, Map<String, dynamic> data) {
     return VerificationRequest(
       id: id,
-      userId: data['userId'] as String? ?? '',
-      organizationId: data['organizationId'] as String? ?? '',
-      studentName: data['studentName'] as String? ?? '',
-      studentInfo: data['studentInfo'] as String? ?? '',
-      organizationName: data['organizationName'] as String? ?? '',
-      department: data['department'] as String? ?? '',
-      role: data['role'] as String? ?? '',
-      period: data['period'] as String? ?? '',
+      userId: readText(data['userId']),
+      organizationId: readText(data['organizationId']),
+      studentName: readText(data['studentName']),
+      studentInfo: readText(data['studentInfo']),
+      organizationName: readText(data['organizationName']),
+      department: readText(data['department']),
+      role: readText(data['role']),
+      period: readText(data['period']),
       submittedAt: _formatDate(data['submittedAt']),
-      documentName: data['documentName'] as String? ?? '',
-      status: data['status'] as String? ?? 'Pending',
-      rejectReason: data['rejectReason'] as String?,
+      documentName: readText(data['documentName']),
+      status: _readStatus(data['status']),
+      rejectReason: data['rejectReason'] is String
+          ? data['rejectReason'] as String
+          : null,
     );
   }
 
@@ -62,6 +66,12 @@ class VerificationRequest {
       'period': period,
       'documentName': documentName,
     };
+  }
+
+  static String _readStatus(Object? value) {
+    return value == 'Approved' || value == 'Rejected'
+        ? value as String
+        : 'Pending';
   }
 
   static String _formatDate(Object? value) {

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/models/experience.dart';
 import '../services/experience_service.dart';
+import '../services/write_result.dart';
 
 class ExperienceProvider extends ChangeNotifier {
   final ExperienceService _service = ExperienceService();
@@ -101,15 +102,15 @@ class ExperienceProvider extends ChangeNotifier {
         .toList();
   }
 
-  Future<String> addExperience(Experience experience) {
+  Future<WriteResult> addExperience(Experience experience) {
     return _service.addExperience(experience);
   }
 
-  Future<void> updateExperience(Experience experience) {
+  Future<WriteResult> updateExperience(Experience experience) {
     return _service.updateExperience(experience);
   }
 
-  Future<void> deleteExperience(Experience experience) {
+  Future<WriteResult> deleteExperience(Experience experience) {
     return _service.deleteExperience(experience);
   }
 
