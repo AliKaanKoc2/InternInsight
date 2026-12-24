@@ -63,10 +63,6 @@ class OrganizationProvider extends ChangeNotifier {
     return null;
   }
 
-  Future<void> seedOrganizations(List<Organization> organizations) {
-    return _service.seedOrganizations(organizations);
-  }
-
   @override
   void dispose() {
     _subscription?.cancel();

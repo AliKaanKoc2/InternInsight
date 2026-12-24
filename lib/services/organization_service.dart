@@ -20,11 +20,4 @@ class OrganizationService {
           .toList();
     });
   }
-
-  // One-time seed: uses the organization id as the document id.
-  Future<void> seedOrganizations(List<Organization> organizations) async {
-    for (final organization in organizations) {
-      await _collection.doc(organization.id).set(organization.toMap());
-    }
-  }
 }
