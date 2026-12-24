@@ -17,6 +17,7 @@ import '../../providers/verification_provider.dart';
 import '../../services/experience_draft_store.dart';
 import '../../services/write_result.dart';
 import '../../widgets/state_views.dart';
+import 'experience_validators.dart';
 
 /// Create a new experience, or edit one when an [Experience] is passed
 /// as the route argument (Profile -> Edit).
@@ -291,29 +292,6 @@ class _AddExperienceScreenState extends State<AddExperienceScreen> {
   String? _required(String? value) {
     if (value == null || value.trim().isEmpty) {
       return 'This field is required.';
-    }
-    return null;
-  }
-
-  String? _date(String? value) {
-    final parts = (value ?? '').trim().split('/');
-    if (parts.length != 3) {
-      return 'Use dd/mm/yyyy.';
-    }
-    final day = int.tryParse(parts[0]);
-    final month = int.tryParse(parts[1]);
-    final year = int.tryParse(parts[2]);
-    if (day == null || month == null || year == null || parts[2].length != 4) {
-      return 'Use dd/mm/yyyy.';
-    }
-    if (month < 1 || month > 12) {
-      return 'Month must be 1-12.';
-    }
-    if (day < 1 || day > 31) {
-      return 'Day must be 1-31.';
-    }
-    if (year < 2000 || year > 2030) {
-      return 'Year: 2000-2030.';
     }
     return null;
   }
@@ -593,7 +571,7 @@ class _AddExperienceScreenState extends State<AddExperienceScreen> {
                     labelText: 'Start date',
                     hintText: 'dd/mm/yyyy',
                   ),
-                  validator: _date,
+                  validator: validateStartDate,
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
@@ -605,7 +583,8 @@ class _AddExperienceScreenState extends State<AddExperienceScreen> {
                     labelText: 'End date',
                     hintText: 'dd/mm/yyyy',
                   ),
-                  validator: _date,
+                  validator: (value) =>
+                      validateEndDate(value, _startController.text),
                 ),
               ),
             ],
