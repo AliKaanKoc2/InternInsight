@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -6,10 +8,13 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../data/models/experience.dart';
+import '../../data/models/experience_draft.dart';
 import '../../data/models/organization.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/experience_provider.dart';
 import '../../providers/organization_provider.dart';
 import '../../providers/verification_provider.dart';
+import '../../services/experience_draft_store.dart';
 import '../../services/write_result.dart';
 import '../../widgets/state_views.dart';
 
@@ -60,6 +65,13 @@ class _AddExperienceScreenState extends State<AddExperienceScreen> {
   Experience? _editing;
   bool _initialized = false;
 
+  // Unfinished new forms are saved on the device (not used when editing).
+  final _drafts = ExperienceDraftStore();
+  Timer? _draftTimer;
+  String? _draftUid;
+  bool _changed = false;
+  bool _draftRestored = false;
+
   final List<String> _departments = [
     'Software',
     'Data',
@@ -93,11 +105,17 @@ class _AddExperienceScreenState extends State<AddExperienceScreen> {
     final argument = ModalRoute.of(context)?.settings.arguments;
     if (argument is Experience) {
       _fillFrom(argument);
+    } else {
+      _draftUid = context.read<AuthProvider>().uid;
+      ExperienceDraftStore.cleared.addListener(_resetForm);
+      unawaited(_restoreDraft());
     }
   }
 
   @override
   void dispose() {
+    ExperienceDraftStore.cleared.removeListener(_resetForm);
+    if (_draftTimer?.isActive ?? false) _saveDraft();
     _roleController.dispose();
     _startController.dispose();
     _endController.dispose();
@@ -109,6 +127,90 @@ class _AddExperienceScreenState extends State<AddExperienceScreen> {
     _roundsController.dispose();
     _techController.dispose();
     super.dispose();
+  }
+
+  // ---------------------------------------------------------------------
+  // Draft: save the unfinished form and restore it after a restart.
+  // ---------------------------------------------------------------------
+  void _scheduleDraft() {
+    if (_draftUid == null) return;
+    _changed = true;
+    _draftTimer?.cancel();
+    _draftTimer = Timer(const Duration(milliseconds: 500), _saveDraft);
+  }
+
+  void _saveDraft() {
+    _draftTimer?.cancel();
+    final uid = _draftUid;
+    if (uid == null) return;
+
+    unawaited(
+      _drafts.save(
+        uid,
+        ExperienceDraft(
+          fields: {
+            'organizationId': _organizationId ?? '',
+            'role': _roleController.text,
+            'department': _department ?? '',
+            'start': _startController.text,
+            'end': _endController.text,
+            'country': _country,
+            'city': _city ?? '',
+            'workType': _workType,
+            'salary': _salaryController.text,
+            'currency': _currency ?? '',
+            'description': _descriptionController.text,
+            'comment': _commentController.text,
+            'pros': _prosController.text,
+            'cons': _consController.text,
+            'channel': _channel ?? '',
+            'rounds': _roundsController.text,
+            'interviewType': _interviewType ?? '',
+            'difficulty': _difficulty ?? '',
+          },
+          rating: _rating,
+          isAnonymous: _anonymous,
+          technologies: List.of(_technologies),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _restoreDraft() async {
+    final uid = _draftUid;
+    if (uid == null) return;
+
+    final draft = await _drafts.load(uid);
+    // Do not overwrite something the student has already typed.
+    if (!mounted || draft == null || _changed) return;
+
+    setState(() {
+      final organizationId = draft.field('organizationId');
+      _organizationId = organizationId.isEmpty ? null : organizationId;
+      _roleController.text = draft.field('role');
+      _department = _pick(draft.field('department'), _departments);
+      _startController.text = draft.field('start');
+      _endController.text = draft.field('end');
+      _country = _pick(draft.field('country'), _countries) ?? 'Turkey';
+      _city = _pick(draft.field('city'), _cities);
+      _workType = _pick(draft.field('workType'), _workTypes) ?? 'On-site';
+      _salaryController.text = draft.field('salary');
+      _currency = _pick(draft.field('currency'), _currencies);
+      _descriptionController.text = draft.field('description');
+      _commentController.text = draft.field('comment');
+      _prosController.text = draft.field('pros');
+      _consController.text = draft.field('cons');
+      _channel = _pick(draft.field('channel'), _channels);
+      _roundsController.text = draft.field('rounds');
+      _interviewType = _pick(draft.field('interviewType'), _interviewTypes);
+      _difficulty = _pick(draft.field('difficulty'), _difficulties);
+      _rating = draft.rating;
+      _anonymous = draft.isAnonymous;
+      _technologies
+        ..clear()
+        ..addAll(draft.technologies);
+      _draftRestored = true;
+    });
   }
 
   // ---------------------------------------------------------------------
@@ -283,6 +385,7 @@ class _AddExperienceScreenState extends State<AddExperienceScreen> {
                   setState(() {
                     _technologies.add(tech);
                   });
+                  _scheduleDraft();
                 }
                 Navigator.pop(dialogContext);
               },
@@ -364,11 +467,12 @@ class _AddExperienceScreenState extends State<AddExperienceScreen> {
         ),
       );
 
-      if (Navigator.canPop(context)) {
-        Navigator.pop(context);
-      } else {
-        _resetForm(); // opened as the "Add" tab
-      }
+      // A submitted form is not a draft anymore. This also resets the form.
+      final uid = _draftUid;
+      if (uid != null) unawaited(_drafts.clear(uid));
+
+      // Opened from Profile. The Add tab has nothing to go back to.
+      if (Navigator.canPop(context)) Navigator.pop(context);
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -400,14 +504,21 @@ class _AddExperienceScreenState extends State<AddExperienceScreen> {
       _organizationId = null;
       _department = null;
       _city = null;
+      _country = 'Turkey';
+      _workType = 'On-site';
       _currency = null;
       _channel = null;
       _interviewType = null;
       _difficulty = null;
       _rating = 0;
       _anonymous = false;
+      _showRatingError = false;
       _technologies.clear();
+      _draftRestored = false;
     });
+    // Clearing the fields above is not a change by the student.
+    _draftTimer?.cancel();
+    _changed = false;
   }
 
   // ---------------------------------------------------------------------
@@ -441,6 +552,7 @@ class _AddExperienceScreenState extends State<AddExperienceScreen> {
   Widget _buildStepOne(List<Organization> choices) {
     return Form(
       key: _stepOneKey,
+      onChanged: _scheduleDraft,
       child: Column(
         children: [
           _organizationField(choices),
@@ -568,7 +680,10 @@ class _AddExperienceScreenState extends State<AddExperienceScreen> {
               ),
               Switch(
                 value: _anonymous,
-                onChanged: (value) => setState(() => _anonymous = value),
+                onChanged: (value) {
+                  setState(() => _anonymous = value);
+                  _scheduleDraft();
+                },
               ),
             ],
           ),
@@ -583,6 +698,7 @@ class _AddExperienceScreenState extends State<AddExperienceScreen> {
   Widget _buildStepTwo() {
     return Form(
       key: _stepTwoKey,
+      onChanged: _scheduleDraft,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -601,6 +717,7 @@ class _AddExperienceScreenState extends State<AddExperienceScreen> {
                       _rating = i;
                       _showRatingError = false;
                     });
+                    _scheduleDraft();
                   },
                   icon: Icon(
                     i <= _rating ? Icons.star : Icons.star_border,
@@ -721,7 +838,10 @@ class _AddExperienceScreenState extends State<AddExperienceScreen> {
               for (final tech in _technologies)
                 Chip(
                   label: Text(tech),
-                  onDeleted: () => setState(() => _technologies.remove(tech)),
+                  onDeleted: () {
+                    setState(() => _technologies.remove(tech));
+                    _scheduleDraft();
+                  },
                 ),
               ActionChip(
                 avatar: const Icon(Icons.add, size: 18),
@@ -792,6 +912,24 @@ class _AddExperienceScreenState extends State<AddExperienceScreen> {
       body = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (_draftRestored)
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Your unfinished form was restored.',
+                    style: AppTextStyles.caption,
+                  ),
+                ),
+                TextButton(
+                  onPressed: () {
+                    final uid = _draftUid;
+                    if (uid != null) unawaited(_drafts.clear(uid));
+                  },
+                  child: const Text('Clear'),
+                ),
+              ],
+            ),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
