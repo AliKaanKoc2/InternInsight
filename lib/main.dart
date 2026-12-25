@@ -30,6 +30,7 @@ import 'providers/auth_provider.dart';
 import 'services/firebase_auth_service.dart';
 import 'screens/auth/auth_wrapper.dart';
 import 'providers/verification_provider.dart';
+import 'widgets/offline_banner.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -63,6 +64,8 @@ class InternInsightApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         home: const AuthWrapper(),
         theme: AppTheme.light,
+        builder: (context, child) =>
+            OfflineBanner(child: child ?? const SizedBox.shrink()),
         routes: {
           AppRoutes.login: (context) => const LoginScreen(),
           AppRoutes.register: (context) => const RegisterScreen(),
