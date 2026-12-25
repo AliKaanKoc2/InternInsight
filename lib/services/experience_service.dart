@@ -36,7 +36,13 @@ class ExperienceService {
         .map(
           (snapshot) => (
             experiences: snapshot.docs
-                .map((doc) => Experience.fromMap(doc.id, doc.data()))
+                .map(
+                  (doc) => Experience.fromMap(
+                    doc.id,
+                    doc.data(),
+                    isPending: doc.metadata.hasPendingWrites,
+                  ),
+                )
                 .toList(),
             fromCache: snapshot.metadata.isFromCache,
           ),
