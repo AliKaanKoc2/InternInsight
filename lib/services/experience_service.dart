@@ -4,6 +4,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../data/models/experience.dart';
 import 'write_result.dart';
 
+/// The current list and whether it comes from the copy on this device
+/// (true) or was confirmed by the server (false).
+typedef ExperienceFeed = ({List<Experience> experiences, bool fromCache});
+
 class ExperienceService {
   final CollectionReference<Map<String, dynamic>> _collection =
       FirebaseFirestore.instance.collection('experiences');
@@ -23,14 +27,20 @@ class ExperienceService {
   }
 
   // READ
-  Stream<List<Experience>> watchExperiences() {
-    return _collection.orderBy('createdAt', descending: true).snapshots().map((
-      snapshot,
-    ) {
-      return snapshot.docs.map((doc) {
-        return Experience.fromMap(doc.id, doc.data());
-      }).toList();
-    });
+  // Firestore keeps the last loaded list on the device. Metadata changes tell
+  // us when we switch between that copy and live data.
+  Stream<ExperienceFeed> watchExperiences() {
+    return _collection
+        .orderBy('createdAt', descending: true)
+        .snapshots(includeMetadataChanges: true)
+        .map(
+          (snapshot) => (
+            experiences: snapshot.docs
+                .map((doc) => Experience.fromMap(doc.id, doc.data()))
+                .toList(),
+            fromCache: snapshot.metadata.isFromCache,
+          ),
+        );
   }
 
   // CREATE
