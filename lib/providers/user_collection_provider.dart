@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../services/user_collection_service.dart';
+import '../services/write_result.dart';
 
 class UserCollectionProvider extends ChangeNotifier {
   final UserCollectionService _service = UserCollectionService();
@@ -91,7 +92,7 @@ class UserCollectionProvider extends ChangeNotifier {
     return _ids.contains(id);
   }
 
-  Future<void> toggle(String id) async {
+  Future<WriteResult> toggle(String id) async {
     final userId = _userId;
 
     if (userId == null) {
@@ -102,21 +103,19 @@ class UserCollectionProvider extends ChangeNotifier {
       throw StateError('Data is not available yet.');
     }
 
-    if (contains(id)) {
-      await remove(id);
-    } else {
-      await _service.addItem(userId, collectionName, id, timestampField);
-    }
+    if (contains(id)) return remove(id);
+
+    return _service.addItem(userId, collectionName, id, timestampField);
   }
 
-  Future<void> remove(String id) async {
+  Future<WriteResult> remove(String id) async {
     final userId = _userId;
 
     if (userId == null) {
       throw StateError('You must be logged in.');
     }
 
-    await _service.removeItem(userId, collectionName, id);
+    return _service.removeItem(userId, collectionName, id);
   }
 
   @override

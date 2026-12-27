@@ -8,6 +8,7 @@ import '../../core/theme/app_text_styles.dart';
 import '../../data/models/experience.dart';
 import '../../providers/experience_provider.dart';
 import '../../providers/user_collection_provider.dart';
+import '../../services/write_result.dart';
 import '../../widgets/experience_card.dart';
 import '../../widgets/state_views.dart';
 
@@ -19,12 +20,20 @@ class SavedScreen extends StatelessWidget {
     String experienceId,
   ) async {
     try {
-      await context.read<SavedExperiencesProvider>().remove(experienceId);
+      final result = await context.read<SavedExperiencesProvider>().remove(
+        experienceId,
+      );
 
       if (!context.mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Experience removed from saved.')),
+        SnackBar(
+          content: Text(
+            result == WriteResult.queued
+                ? offlineSaveMessage
+                : 'Experience removed from saved.',
+          ),
+        ),
       );
     } catch (e) {
       if (!context.mounted) return;

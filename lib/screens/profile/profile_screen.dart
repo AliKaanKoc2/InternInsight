@@ -15,6 +15,7 @@ import '../../providers/admin_provider.dart';
 import '../../data/models/experience.dart';
 import '../../widgets/state_views.dart';
 import '../../providers/auth_provider.dart';
+import '../../services/write_result.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -215,12 +216,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (confirmed != true || !mounted) return;
 
     try {
-      await context.read<ExperienceProvider>().deleteExperience(experience);
+      final result = await context.read<ExperienceProvider>().deleteExperience(
+        experience,
+      );
 
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Experience deleted successfully.')),
+        SnackBar(
+          content: Text(
+            result == WriteResult.queued
+                ? offlineSaveMessage
+                : 'Experience deleted successfully.',
+          ),
+        ),
       );
     } catch (e) {
       if (!mounted) return;

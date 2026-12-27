@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import 'write_result.dart';
+
 class UserCollectionService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
@@ -32,7 +34,7 @@ class UserCollectionService {
     });
   }
 
-  Future<void> addItem(
+  Future<WriteResult> addItem(
     String userId,
     String collectionName,
     String itemId,
@@ -42,13 +44,15 @@ class UserCollectionService {
       throw StateError('Invalid user session.');
     }
 
-    await _collection(
-      userId,
-      collectionName,
-    ).doc(itemId).set({timestampField: FieldValue.serverTimestamp()});
+    return waitForServer(
+      _collection(
+        userId,
+        collectionName,
+      ).doc(itemId).set({timestampField: FieldValue.serverTimestamp()}),
+    );
   }
 
-  Future<void> removeItem(
+  Future<WriteResult> removeItem(
     String userId,
     String collectionName,
     String itemId,
@@ -57,6 +61,8 @@ class UserCollectionService {
       throw StateError('Invalid user session.');
     }
 
-    await _collection(userId, collectionName).doc(itemId).delete();
+    return waitForServer(
+      _collection(userId, collectionName).doc(itemId).delete(),
+    );
   }
 }

@@ -7,6 +7,7 @@ import '../../core/theme/app_text_styles.dart';
 import '../../data/models/verification_request.dart';
 import '../../providers/admin_provider.dart';
 import '../../providers/verification_provider.dart';
+import '../../services/write_result.dart';
 import '../../widgets/state_views.dart';
 
 class ReviewScreen extends StatefulWidget {
@@ -95,18 +96,18 @@ class _ReviewScreenState extends State<ReviewScreen> {
     });
 
     try {
-      if (approve) {
-        await verificationProvider.approve(request.id);
-      } else {
-        await verificationProvider.reject(request.id, reason);
-      }
+      final result = approve
+          ? await verificationProvider.approve(request.id)
+          : await verificationProvider.reject(request.id, reason);
 
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            approve
+            result == WriteResult.queued
+                ? offlineSaveMessage
+                : approve
                 ? 'Verification request approved.'
                 : 'Verification request rejected.',
           ),

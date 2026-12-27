@@ -5,6 +5,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../providers/user_collection_provider.dart';
+import '../../services/write_result.dart';
 
 import 'package:provider/provider.dart';
 
@@ -53,14 +54,16 @@ class _OrganizationDetailScreenState extends State<OrganizationDetailScreen> {
     });
 
     try {
-      await provider.toggle(organizationId);
+      final result = await provider.toggle(organizationId);
 
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            wasFollowing
+            result == WriteResult.queued
+                ? offlineSaveMessage
+                : wasFollowing
                 ? 'Organization unfollowed.'
                 : 'Organization followed.',
           ),
