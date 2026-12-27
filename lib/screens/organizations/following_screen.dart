@@ -9,6 +9,7 @@ import '../../data/models/organization.dart';
 import '../../providers/experience_provider.dart';
 import '../../providers/organization_provider.dart';
 import '../../providers/user_collection_provider.dart';
+import '../../services/write_result.dart';
 import '../../widgets/state_views.dart';
 
 class FollowingScreen extends StatelessWidget {
@@ -16,15 +17,21 @@ class FollowingScreen extends StatelessWidget {
 
   Future<void> _unfollow(BuildContext context, String organizationId) async {
     try {
-      await context.read<FollowedOrganizationsProvider>().remove(
-        organizationId,
-      );
+      final result = await context
+          .read<FollowedOrganizationsProvider>()
+          .remove(organizationId);
 
       if (!context.mounted) return;
 
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Organization unfollowed.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result == WriteResult.queued
+                ? offlineSaveMessage
+                : 'Organization unfollowed.',
+          ),
+        ),
+      );
     } catch (e) {
       if (!context.mounted) return;
 

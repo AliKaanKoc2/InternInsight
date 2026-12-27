@@ -4,12 +4,15 @@ import 'package:flutter/foundation.dart';
 
 import '../data/models/experience.dart';
 import '../services/experience_service.dart';
+import '../services/sync_time_store.dart';
 import '../services/write_result.dart';
 
 class ExperienceProvider extends ChangeNotifier {
-  final ExperienceService _service = ExperienceService();
+  final ExperienceService _service;
+  final SyncTimeStore _syncTimes;
+  final Duration _offlineDelay;
 
-  StreamSubscription<List<Experience>>? _subscription;
+  StreamSubscription<ExperienceFeed>? _subscription;
   StreamSubscription<String?>? _authSubscription;
 
   List<Experience> _experiences = [];
@@ -17,6 +20,10 @@ class ExperienceProvider extends ChangeNotifier {
   bool _isLoading = true;
   String? _errorMessage;
   String? _userId;
+
+  bool _isOffline = false;
+  DateTime? _lastSyncedAt;
+  Timer? _offlineTimer;
 
   List<Experience> get experiences => List.unmodifiable(_experiences);
 
@@ -26,17 +33,29 @@ class ExperienceProvider extends ChangeNotifier {
 
   String? get userId => _userId;
 
+  /// True while the list on the screen is the copy saved on this device.
+  bool get isOffline => _isOffline;
+
+  /// When this user last received the list from the server.
+  DateTime? get lastSyncedAt => _lastSyncedAt;
+
   List<Experience> get myExperiences {
     return _experiences
         .where((experience) => experience.authorId == _userId)
         .toList();
   }
 
-  ExperienceProvider() {
+  ExperienceProvider({
+    ExperienceService? service,
+    SyncTimeStore? syncTimes,
+    this._offlineDelay = const Duration(seconds: 2),
+  }) : _service = service ?? ExperienceService(),
+       _syncTimes = syncTimes ?? SyncTimeStore() {
     _authSubscription = _service.watchUserId().listen(
       _onUserChanged,
       onError: (Object error) {
         _subscription?.cancel();
+        _clearSyncState();
         _userId = null;
         _experiences = [];
         _isLoading = false;
@@ -48,6 +67,7 @@ class ExperienceProvider extends ChangeNotifier {
 
   void _onUserChanged(String? userId) {
     _subscription?.cancel();
+    _clearSyncState();
 
     _userId = userId;
     _experiences = [];
@@ -59,11 +79,46 @@ class ExperienceProvider extends ChangeNotifier {
       return;
     }
 
+    unawaited(_loadSyncTime(userId));
     loadExperiences();
   }
 
+  void _clearSyncState() {
+    _offlineTimer?.cancel();
+    _isOffline = false;
+    _lastSyncedAt = null;
+  }
+
+  Future<void> _loadSyncTime(String userId) async {
+    final saved = await _syncTimes.load(userId);
+    // Ignore it after a logout or when live data has already arrived.
+    if (saved == null || _userId != userId || _lastSyncedAt != null) return;
+    _lastSyncedAt = saved;
+    notifyListeners();
+  }
+
+  void _updateSyncState(String userId, {required bool fromCache}) {
+    if (!fromCache) {
+      final now = DateTime.now();
+      _offlineTimer?.cancel();
+      _isOffline = false;
+      _lastSyncedAt = now;
+      unawaited(_syncTimes.save(userId, now));
+      return;
+    }
+
+    // Firestore shows the saved copy first on every start, so wait a moment
+    // before telling the user that they are offline.
+    if (_isOffline || (_offlineTimer?.isActive ?? false)) return;
+    _offlineTimer = Timer(_offlineDelay, () {
+      _isOffline = true;
+      notifyListeners();
+    });
+  }
+
   void loadExperiences() {
-    if (_userId == null) return;
+    final userId = _userId;
+    if (userId == null) return;
 
     _subscription?.cancel();
 
@@ -72,8 +127,9 @@ class ExperienceProvider extends ChangeNotifier {
     notifyListeners();
 
     _subscription = _service.watchExperiences().listen(
-      (experiences) {
-        _experiences = experiences;
+      (feed) {
+        _experiences = feed.experiences;
+        _updateSyncState(userId, fromCache: feed.fromCache);
         _isLoading = false;
         _errorMessage = null;
         notifyListeners();
@@ -116,6 +172,8 @@ class ExperienceProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _userId = null;
+    _offlineTimer?.cancel();
     _subscription?.cancel();
     _authSubscription?.cancel();
     super.dispose();

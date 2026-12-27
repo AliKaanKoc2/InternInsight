@@ -7,6 +7,7 @@ import '../../core/theme/app_text_styles.dart';
 import '../../providers/organization_provider.dart';
 import '../../data/models/experience.dart';
 import '../../providers/user_collection_provider.dart';
+import '../../services/write_result.dart';
 
 import 'package:provider/provider.dart';
 
@@ -109,14 +110,16 @@ class ExperienceDetailScreen extends StatelessWidget {
                 final wasSaved = savedProvider.contains(experience.id);
 
                 try {
-                  await savedProvider.toggle(experience.id);
+                  final result = await savedProvider.toggle(experience.id);
 
                   if (!context.mounted) return;
 
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text(
-                        wasSaved
+                        result == WriteResult.queued
+                            ? offlineSaveMessage
+                            : wasSaved
                             ? 'Experience removed from saved.'
                             : 'Experience saved successfully.',
                       ),

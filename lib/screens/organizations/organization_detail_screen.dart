@@ -5,6 +5,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_text_styles.dart';
 import '../../providers/user_collection_provider.dart';
+import '../../services/write_result.dart';
 
 import 'package:provider/provider.dart';
 
@@ -13,6 +14,8 @@ import '../../widgets/state_views.dart';
 import '../../data/models/experience.dart';
 import '../../data/models/organization.dart';
 import '../../widgets/experience_card.dart';
+import '../../widgets/organization_logo.dart';
+import 'interview_summary.dart';
 
 class OrganizationDetailScreen extends StatefulWidget {
   const OrganizationDetailScreen({super.key});
@@ -24,20 +27,6 @@ class OrganizationDetailScreen extends StatefulWidget {
 
 class _OrganizationDetailScreenState extends State<OrganizationDetailScreen> {
   String? _selectedDepartment;
-
-  String _websiteOf(Organization organization) {
-    final slug = organization.name
-        .toLowerCase()
-        .replaceAll(' ', '')
-        .replaceAll('.', '');
-    return '$slug.com';
-  }
-
-  int _difficultyOf(String difficulty) {
-    if (difficulty == 'Easy') return 2;
-    if (difficulty == 'Challenging') return 4;
-    return 3;
-  }
 
   bool _isUpdatingFollow = false;
 
@@ -53,14 +42,16 @@ class _OrganizationDetailScreenState extends State<OrganizationDetailScreen> {
     });
 
     try {
-      await provider.toggle(organizationId);
+      final result = await provider.toggle(organizationId);
 
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            wasFollowing
+            result == WriteResult.queued
+                ? offlineSaveMessage
+                : wasFollowing
                 ? 'Organization unfollowed.'
                 : 'Organization followed.',
           ),
@@ -112,7 +103,7 @@ class _OrganizationDetailScreenState extends State<OrganizationDetailScreen> {
         children: [
           Row(
             children: [
-              Image.network(organization.logoUrl, width: 64, height: 64),
+              OrganizationLogo(url: organization.logoUrl, size: 64),
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Column(
@@ -123,15 +114,6 @@ class _OrganizationDetailScreenState extends State<OrganizationDetailScreen> {
                     Text(
                       '${organization.industry} · ${organization.location}',
                       style: AppTextStyles.caption,
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      _websiteOf(organization),
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: AppColors.primary,
-                        decoration: TextDecoration.underline,
-                      ),
                     ),
                   ],
                 ),
@@ -195,7 +177,7 @@ class _OrganizationDetailScreenState extends State<OrganizationDetailScreen> {
                       'No reviews yet for this organization.',
                       style: AppTextStyles.caption,
                     )
-                  : _buildOverview(organization, experiences),
+                  : _buildOverview(experiences),
             ),
           ),
 
@@ -233,10 +215,7 @@ class _OrganizationDetailScreenState extends State<OrganizationDetailScreen> {
     );
   }
 
-  Widget _buildOverview(
-    Organization organization,
-    List<Experience> experiences,
-  ) {
+  Widget _buildOverview(List<Experience> experiences) {
     final List<String> topTech = [];
     for (final experience in experiences) {
       for (final tech in experience.technologies) {
@@ -246,8 +225,8 @@ class _OrganizationDetailScreenState extends State<OrganizationDetailScreen> {
       }
     }
 
-    final first = experiences.first;
-    final difficulty = _difficultyOf(first.interviewDifficulty);
+    final interviews = InterviewSummary.of(experiences);
+    final difficulty = interviews.difficulty;
     double total = 0;
     for (final experience in experiences) {
       total += experience.rating;
@@ -287,8 +266,8 @@ class _OrganizationDetailScreenState extends State<OrganizationDetailScreen> {
         const Divider(height: AppSpacing.lg),
         const Text('Interview summary', style: AppTextStyles.label),
         const SizedBox(height: AppSpacing.sm),
-        _summaryRow('Usually applied via', first.applicationChannel),
-        _summaryRow('Common interviews', '~${first.interviewRounds} rounds'),
+        _summaryRow('Usually applied via', interviews.channel),
+        _summaryRow('Common interviews', '~${interviews.rounds} rounds'),
         Row(
           children: [
             const Expanded(
@@ -315,7 +294,7 @@ class _OrganizationDetailScreenState extends State<OrganizationDetailScreen> {
       child: Row(
         children: [
           Expanded(child: Text(label, style: AppTextStyles.caption)),
-          Text(value, style: AppTextStyles.label),
+          Flexible(child: Text(value, style: AppTextStyles.label)),
         ],
       ),
     );

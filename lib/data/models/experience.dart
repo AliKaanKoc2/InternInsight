@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'field_readers.dart';
+
 class Experience {
   final String id;
   final String authorId;
@@ -62,49 +64,59 @@ class Experience {
     this.currency = '',
     this.isAnonymous = false,
   });
-  factory Experience.fromMap(String id, Map<String, dynamic> data) {
+
+  /// [isPending] is true for a change that is saved on this device but not
+  /// confirmed by the server yet. The server sets createdAt, so until then a
+  /// new experience has no date and counts as created now.
+  factory Experience.fromMap(
+    String id,
+    Map<String, dynamic> data, {
+    bool isPending = false,
+  }) {
     final createdAt = data['createdAt'];
 
     return Experience(
       id: id,
-      authorId: data['authorId'] as String? ?? '',
-      company: data['company'] as String? ?? '',
-      position: data['position'] as String? ?? '',
-      department: data['department'] as String? ?? '',
-      location: data['location'] as String? ?? '',
-      workType: data['workType'] as String? ?? '',
-      duration: data['duration'] as String? ?? '',
+      authorId: readText(data['authorId']),
+      company: readText(data['company']),
+      position: readText(data['position']),
+      department: readText(data['department']),
+      location: readText(data['location']),
+      workType: readText(data['workType']),
+      duration: readText(data['duration']),
 
-      rating: (data['rating'] as num?)?.toDouble() ?? 0.0,
-      isVerified: data['isVerified'] as bool? ?? false,
-      recommends: data['recommends'] as bool? ?? false,
+      rating: readDouble(data['rating']),
+      isVerified: readBool(data['isVerified']),
+      recommends: readBool(data['recommends']),
 
       createdAt: createdAt is Timestamp
           ? createdAt.toDate()
+          : isPending
+          ? DateTime.now()
           : DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
 
-      review: data['review'] as String? ?? '',
+      review: readText(data['review']),
 
-      pros: (data['pros'] as List?)?.whereType<String>().toList() ?? [],
+      pros: readTextList(data['pros']),
 
-      cons: (data['cons'] as List?)?.whereType<String>().toList() ?? [],
+      cons: readTextList(data['cons']),
 
-      applicationChannel: data['applicationChannel'] as String? ?? '',
-      interviewRounds: (data['interviewRounds'] as num?)?.toInt() ?? 0,
-      interviewDifficulty: data['interviewDifficulty'] as String? ?? '',
-      interviewDescription: data['interviewDescription'] as String? ?? '',
-      organizationId: data['organizationId'] as String? ?? '',
+      applicationChannel: readText(data['applicationChannel']),
+      interviewRounds: readInt(data['interviewRounds']),
+      interviewDifficulty: readText(data['interviewDifficulty']),
+      interviewDescription: readText(data['interviewDescription']),
+      organizationId: readText(data['organizationId']),
 
-      technologies:
-      (data['technologies'] as List?)?.whereType<String>().toList() ?? [],
+      technologies: readTextList(data['technologies']),
 
-      projectDescription: data['projectDescription'] as String? ?? '',
-      interviewType: data['interviewType'] as String? ?? '',
-      salary: data['salary'] as String? ?? '',
-      currency: data['currency'] as String? ?? '',
-      isAnonymous: data['isAnonymous'] as bool? ?? false,
+      projectDescription: readText(data['projectDescription']),
+      interviewType: readText(data['interviewType']),
+      salary: readText(data['salary']),
+      currency: readText(data['currency']),
+      isAnonymous: readBool(data['isAnonymous']),
     );
   }
+
   Map<String, dynamic> toMap() {
     return {
       'authorId': authorId,
