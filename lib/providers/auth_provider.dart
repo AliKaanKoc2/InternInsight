@@ -143,6 +143,22 @@ class AuthProvider extends ChangeNotifier {
     return null;
   });
 
+  /// Returns null on success, or a message for the user.
+  Future<String?> sendPasswordReset(String email) async {
+    try {
+      await _service.sendPasswordReset(email: normalizeEmail(email));
+      return null;
+    } catch (error) {
+      return switch (error) {
+        // Do not reveal whether an account exists for this email.
+        AuthFailure.invalidCredentials => null,
+        AuthFailure.network => 'Check your connection and try again.',
+        AuthFailure.tooManyAttempts => 'Too many attempts. Try again later.',
+        _ => 'Could not send the email. Try again.',
+      };
+    }
+  }
+
   Future<void> _runAuth(
     AuthAction action,
     Future<RegistrationResult?> Function() request,

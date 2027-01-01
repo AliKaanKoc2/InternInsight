@@ -62,6 +62,15 @@ class FirebaseAuthService implements AuthService {
   }
 
   @override
+  Future<void> sendPasswordReset({required String email}) async {
+    try {
+      await _auth.sendPasswordResetEmail(email: email);
+    } on FirebaseAuthException catch (error) {
+      throw _mapError(error);
+    }
+  }
+
+  @override
   Future<StudentProfile?> loadProfile(String uid) async {
     final doc = await _users.doc(uid).get();
     if (!doc.exists) return null;

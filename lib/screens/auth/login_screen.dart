@@ -21,6 +21,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  bool _isSendingReset = false;
 
   @override
   void dispose() {
@@ -35,6 +36,32 @@ class _LoginScreenState extends State<LoginScreen> {
     await context.read<AuthProvider>().signIn(
       email: _emailController.text,
       password: _passwordController.text,
+    );
+  }
+
+  Future<void> _resetPassword() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final email = _emailController.text;
+    if (validateSabanciEmail(email) != null) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Enter your Sabancı email above first.'),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _isSendingReset = true);
+    final error = await context.read<AuthProvider>().sendPasswordReset(email);
+    if (!mounted) return;
+    setState(() => _isSendingReset = false);
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          error ??
+              'If this email has an account, a reset link is on its way.',
+        ),
+      ),
     );
   }
 
@@ -100,7 +127,7 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               const SizedBox(height: AppSpacing.sm),
               TextButton(
-                onPressed: () {},
+                onPressed: _isSendingReset ? null : _resetPassword,
                 style: TextButton.styleFrom(
                   minimumSize: Size.zero,
                   padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),

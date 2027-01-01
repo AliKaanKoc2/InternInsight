@@ -20,6 +20,7 @@ class FakeAuthService implements AuthService {
   int signIns = 0;
   int registrations = 0;
   int signOuts = 0;
+  final resets = <String>[];
   bool inputsPreserved = false;
 
   Future<void> Function() onSignIn = () async {};
@@ -27,6 +28,7 @@ class FakeAuthService implements AuthService {
   Future<StudentProfile?> Function(String) onLoad = (uid) async =>
       profileFor(uid);
   Future<void> Function() onSave = () async {};
+  Future<void> Function() onReset = () async {};
   final registration = Completer<RegistrationResult>();
 
   @override
@@ -55,6 +57,12 @@ class FakeAuthService implements AuthService {
         major == 'Management' &&
         graduationYear == 2029;
     return registration.future;
+  }
+
+  @override
+  Future<void> sendPasswordReset({required String email}) {
+    resets.add(email);
+    return onReset();
   }
 
   @override
@@ -352,6 +360,20 @@ void main() {
       expect(auth.status, SessionStatus.signedOut);
     },
   );
+
+  test('password reset hides unknown accounts and explains failures', () async {
+    expect(await auth.sendPasswordReset(' Name@SabanciUniv.EDU '), isNull);
+    expect(service.resets, ['name@sabanciuniv.edu']);
+
+    service.onReset = () async => throw AuthFailure.invalidCredentials;
+    expect(await auth.sendPasswordReset('name@sabanciuniv.edu'), isNull);
+
+    service.onReset = () async => throw AuthFailure.network;
+    expect(
+      await auth.sendPasswordReset('name@sabanciuniv.edu'),
+      contains('connection'),
+    );
+  });
 
   test('disposal cancels listening and ignores late work', () async {
     final other = FakeAuthService();

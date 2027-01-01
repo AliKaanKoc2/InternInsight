@@ -27,6 +27,9 @@ abstract interface class AuthService {
     required int graduationYear,
   });
 
+  /// Send an email with a link for choosing a new password.
+  Future<void> sendPasswordReset({required String email});
+
   Future<StudentProfile?> loadProfile(String uid);
 
   /// Write only for the current session's UID. Retrying must be safe.
