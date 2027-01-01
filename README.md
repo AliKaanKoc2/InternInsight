@@ -9,6 +9,7 @@ InternInsight is a Flutter app where Sabancı University students share and expl
 - **Step 1 coordinator:** Ali Kaan Koç
 - **Step 2 coordinator:** Efe Osmanağaoğlu
 - **Step 3 coordinator:** Selin İldeniz
+- **Step 4 coordinator:** Selin İldeniz
 - **Step 5 coordinator:** Ali Kaan Koç
 
 ## Current status: Step 5 (final build, version 1.0.0)
