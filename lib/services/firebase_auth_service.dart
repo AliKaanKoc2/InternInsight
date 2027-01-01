@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import '../data/models/student_profile.dart';
 import 'auth_service.dart';
+import 'write_result.dart';
 
 class FirebaseAuthService implements AuthService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
@@ -82,7 +83,8 @@ class FirebaseAuthService implements AuthService {
     if (_auth.currentUser?.uid != profile.uid) {
       throw StateError('You can only save your own profile.');
     }
-    await _users.doc(profile.uid).set(profile.toMap());
+    // Offline, Firestore keeps the change and sends it later.
+    await waitForServer(_users.doc(profile.uid).set(profile.toMap()));
   }
 
   @override
