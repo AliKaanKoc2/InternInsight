@@ -7,11 +7,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intern_insight/core/routes/app_routes.dart';
 import 'package:intern_insight/data/models/experience.dart';
 import 'package:intern_insight/data/models/organization.dart';
+import 'package:intern_insight/data/models/verification_request.dart';
 import 'package:intern_insight/providers/admin_provider.dart';
 import 'package:intern_insight/providers/auth_provider.dart';
 import 'package:intern_insight/providers/experience_provider.dart';
 import 'package:intern_insight/providers/organization_provider.dart';
 import 'package:intern_insight/providers/search_provider.dart';
+import 'package:intern_insight/providers/verification_provider.dart';
 import 'package:intern_insight/screens/home/home_screen.dart';
 import 'package:intern_insight/screens/main_shell.dart';
 import 'package:intern_insight/screens/search/search_filters.dart';
@@ -71,6 +73,25 @@ class _FakeAuthProvider extends ChangeNotifier implements AuthProvider {
 class _FakeAdminProvider extends ChangeNotifier implements AdminProvider {
   @override
   bool get isAdmin => false;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+// The Add tab of MainShell needs the student's verification requests.
+class _FakeVerificationProvider extends ChangeNotifier
+    implements VerificationProvider {
+  @override
+  List<VerificationRequest> get myRequests => const [];
+
+  @override
+  Set<String> get approvedOrganizationIds => const {};
+
+  @override
+  bool get isLoading => false;
+
+  @override
+  String? get errorMessage => null;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -312,6 +333,8 @@ void main() {
   ) async {
     final admin = _FakeAdminProvider();
     addTearDown(admin.dispose);
+    final verification = _FakeVerificationProvider();
+    addTearDown(verification.dispose);
     auth.publish(null);
     await SearchPreferences(writeString: preferences.writeString).save(
       uid: 'first',
@@ -336,6 +359,9 @@ void main() {
         providers: [
           ChangeNotifierProvider<AuthProvider>.value(value: auth),
           ChangeNotifierProvider<AdminProvider>.value(value: admin),
+          ChangeNotifierProvider<VerificationProvider>.value(
+            value: verification,
+          ),
         ],
         child: SearchScreen.testApp(
           provider: provider,
